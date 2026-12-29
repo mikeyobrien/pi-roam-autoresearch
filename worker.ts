@@ -82,12 +82,17 @@ const INSTRUCTIONS = [
 	"points it at the session's own folder unless you pass folder, sets the primary metric, the objectives and the limits, and turns the loop on.",
 	`Then show that thing to the person with ${OPEN}, and tell them what it is measuring and where.`,
 	"Before the first experiment, call autoresearch_plan: it writes the session's plan (.auto/prompt.md: objective, metrics,",
-	"how to run, files in scope, off limits, constraints) and, when you give them, the benchmark (.auto/measure.sh) and its",
-	"correctness gate (.auto/checks.sh). Files that are already there are kept as they are unless you pass replace.",
-	"Read the plan at the start of every session and after compaction: it is put in your context from .auto/prompt.md.",
+	"how to run, files in scope, off limits, constraints, and the secondary metrics you name) and, when you give them, the",
+	"benchmark (.auto/measure.sh) and its correctness gate (.auto/checks.sh). Files that are already there are kept as they",
+	"are unless you pass replace. Read the plan at the start of every session and after compaction: it is put in your",
+	"context from .auto/prompt.md.",
+	"Take the baseline before changing anything: the first attempt must change no code, so its measurement is the baseline",
+	"every later attempt is measured against. Then change one thing per attempt.",
 	"Then call autoresearch_experiment once per attempt with what it changes and its hypothesis. The benchmark is .auto/measure.sh,",
 	"whose output must contain a METRIC line for each required metric; .auto/checks.sh, when present, runs after a passing benchmark.",
 	"A keep is committed to git; a non-keep is saved under refs/autoresearch/attempts/<run> and the code is put back on the last kept commit.",
+	"A benchmark that prints the same METRIC more than once reports the spread of its own samples; the answer names it, and a",
+	"gain inside that spread is discarded as noise. Reaching maxIterations pauses the loop until you start a new segment.",
 	"autoresearch_status reads the session's settings, its mode and its read-only projection of .auto/log.jsonl.",
 	"Do not overfit to the benchmark: prefer general improvements, and record what you learn in the hypothesis and asi.",
 ].join(" ");
@@ -246,11 +251,12 @@ export default defineFacet((host) => {
 					defineTool({
 						name: "autoresearch_plan",
 						description:
-							"The session's durable plan, before the first experiment: it writes .auto/prompt.md (objective, metrics, how to " +
-							"run, files in scope, off limits, constraints) and, when you give them, the benchmark (.auto/measure.sh) and its " +
-							"correctness gate (.auto/checks.sh) in the session's folder. A file that is already there is kept as it is " +
-							"unless replace is true. The plan is put in your context from .auto/prompt.md, so read it at the start of every " +
-							"session and after compaction. Answers what it wrote, what it kept, and whether a harness is there.",
+							"The session's durable plan, before the first experiment: it writes .auto/prompt.md (objective, metrics, the " +
+							"secondary metrics you name, how to run, files in scope, off limits, constraints) and, when you give them, the " +
+							"benchmark (.auto/measure.sh) and its correctness gate (.auto/checks.sh) in the session's folder. A file that is " +
+							"already there is kept as it is unless replace is true. The plan is put in your context from .auto/prompt.md, so " +
+							"read it at the start of every session and after compaction. Answers what it wrote, what it kept, and whether a " +
+							"harness is there.",
 						parameters: PlanInput,
 						structuredOutputSchema: PlanAnswerSchema,
 						execute: async (input, api, context) => {
@@ -273,6 +279,7 @@ export default defineFacet((host) => {
 								filesInScope: input.filesInScope,
 								offLimits: input.offLimits,
 								constraints: input.constraints,
+								secondaryMetrics: input.secondaryMetrics,
 								tried: input.tried,
 							};
 							if ((await machine.exists(`${folder}/${PROMPT_FILE}`)) && !replace) kept.push(PROMPT_FILE);
@@ -364,6 +371,10 @@ export default defineFacet((host) => {
 								});
 								await chord(async (ctx) => {
 									const read = await getThingWith(AutoResearchSessionKind, input.session, "run", ctx);
+									// The segment reached its limit: the loop stops itself, so the session's mode says paused
+									// until the agent starts a new segment.
+									if (result.mode === "paused" && read.mode.value === "on" && read.pause !== undefined)
+										await read.pause({}, ctx);
 									await read.refresh({}, ctx);
 								}, context);
 								return answered({

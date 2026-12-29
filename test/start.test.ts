@@ -4,6 +4,7 @@
 // agent names another. autoresearch_plan then writes the plan and the harness the agent gives, keeps what is already
 // there unless told to replace it, and the plan it wrote comes back in its context from .auto/prompt.md.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -43,6 +44,13 @@ function copyPlugin(): string {
 		fs.cpSync(path.join(ROOT, entry.name), path.join(into, entry.name), { recursive: true });
 	}
 	return into;
+}
+
+/** Runs git in the test's own folder, for the cases that need a repository. */
+function git(cwd: string, ...args: string[]): string {
+	const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+	assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stdout}${result.stderr}`);
+	return (result.stdout ?? "").trim();
 }
 
 /** The text of the latest tool result the model got. */
@@ -273,6 +281,63 @@ it("keeps the plan and the harness it already has, and rewrites them only when t
 	});
 });
 
+it("writes the secondary metrics the agent names into the plan", async () => {
+	const machine = await thisDevice();
+	await withSession({ machine, folder }, async (h) => {
+		h.respond([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("codemode", {
+						code:
+							"const s = await tools.autoresearch_session_start({ name: 'Sorting', metricName: 'total_ms' }); " +
+							"return await tools.autoresearch_plan({ session: s.session, objective: 'faster', filesInScope: ['src/sort.ts'], " +
+							"secondaryMetrics: [{ name: 'gpu_ms', unit: 'ms', direction: 'lower' }] });",
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxText("Planned.")]),
+		]);
+		assert.equal((await h.ask("Plan it.", context)).status, "done");
+		const prompt = fs.readFileSync(path.join(folder, ".auto/prompt.md"), "utf8");
+		assert.match(prompt, /- \*\*Secondary\*\*: gpu_ms \(ms\) lower is better/);
+	});
+});
+
+it("pauses the loop itself once the segment reaches maxIterations", async () => {
+	const machine = await thisDevice();
+	git(folder, "init", "-q");
+	git(folder, "config", "user.email", "agent@example.test");
+	git(folder, "config", "user.name", "Test Agent");
+	fs.writeFileSync(path.join(folder, "work.txt"), "start\n");
+	git(folder, "add", "-A");
+	git(folder, "commit", "-q", "-m", "initial");
+	fs.mkdirSync(path.join(folder, ".auto"), { recursive: true });
+	fs.writeFileSync(path.join(folder, ".auto/measure.sh"), '#!/usr/bin/env bash\necho "METRIC total_ms=10"\n');
+	fs.chmodSync(path.join(folder, ".auto/measure.sh"), 0o755);
+	await withSession({ machine, folder }, async (h) => {
+		h.respond([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("codemode", {
+						code:
+							"const s = await tools.autoresearch_session_start({ name: 'Sorting', metricName: 'total_ms', maxIterations: 1 }); " +
+							"const run = await tools.autoresearch_experiment({ session: s.session, description: 'baseline' }); " +
+							"const status = await tools.autoresearch_status({ session: s.session }); " +
+							"return { run: run.status, mode: status.mode, text: run.summary };",
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxText("Done.")]),
+		]);
+		assert.equal((await h.ask("Run it.", context)).status, "done");
+		const answer = jsonOf(lastResult(h));
+		assert.equal(answer.run, "keep");
+		assert.equal(answer.mode, "paused", "the session says paused once the limit is reached");
+		assert.match(String(answer.text), /Maximum experiments reached \(1\)/);
+	});
+});
 it("asks for a folder when the session works nowhere", async () => {
 	await withSession(undefined, async (h) => {
 		const started = await start(h, { name: "Sorting", metricName: "total_ms" });

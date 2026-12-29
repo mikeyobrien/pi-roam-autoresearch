@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ReconstructedRun } from "../engine/jsonl.ts";
-import { parseMetricLines, truncateTail } from "../engine/metrics.ts";
+import { parseMetricLines, parseMetricSamples, spreadOf, truncateTail } from "../engine/metrics.ts";
 import {
 	decideExperiment,
 	parseExperimentMetrics,
@@ -195,6 +195,44 @@ test("METRIC lines are parsed as data: bounded names, finite values, prototype k
 	assert.equal(metrics.has("__proto__"), false);
 	assert.equal(metrics.has("bad"), false);
 	assert.equal(metrics.size, 2);
+});
+
+test("a run whose samples spread wider than its gain is discarded as noise", () => {
+	const baseline: ReconstructedRun = { ...run(50), asi: { spread: { min: 44, max: 50, samples: 3 } } };
+	const outcome = {
+		output: "METRIC total_ms=49",
+		benchmarkPassed: true,
+		exitCode: 0,
+		timedOut: false,
+		checksPass: null,
+		checksTimedOut: false,
+		checksDuration: 0,
+		durationSeconds: 1,
+		samples: parseMetricSamples("METRIC total_ms=49"),
+	};
+	const verdict = decideExperiment(outcome, session({ results: [baseline] }), { description: "a 1ms gain" });
+	assert.equal(verdict.status, "discard");
+	assert.match(verdict.discardReason ?? "", /within the noise of best 50/);
+});
+
+test("repeated METRIC lines report a spread with the run, and a gain wider than it is kept", () => {
+	const output = "METRIC total_ms=44\nMETRIC total_ms=47\nMETRIC total_ms=50";
+	const outcome = {
+		output,
+		benchmarkPassed: true,
+		exitCode: 0,
+		timedOut: false,
+		checksPass: null,
+		checksTimedOut: false,
+		checksDuration: 0,
+		durationSeconds: 1,
+		samples: parseMetricSamples(output),
+	};
+	const verdict = decideExperiment(outcome, session({ results: [run(60)] }), { description: "a wide gain" });
+	assert.equal(verdict.status, "keep");
+	assert.deepEqual(verdict.asi?.spread, { min: 44, max: 50, samples: 3 });
+	assert.deepEqual(spreadOf([44, 47, 50]), { min: 44, max: 50, samples: 3 });
+	assert.equal(spreadOf([44]), undefined);
 });
 
 test("output tails keep the last lines and bytes and say what was left out", () => {

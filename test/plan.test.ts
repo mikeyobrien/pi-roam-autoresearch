@@ -58,6 +58,25 @@ it("names every objective and the session's limits when it has them", () => {
 	assert.match(text, /stops itself after 20 experiments/);
 });
 
+it("names the secondary metrics it watches beside the primary one", () => {
+	const text = renderPlan(CONFIG, {
+		objective: "faster",
+		filesInScope: ["src/sort.ts"],
+		secondaryMetrics: [
+			{ name: "gpu_ms", unit: "ms", direction: "lower" },
+			{ name: "peak_mb", direction: "lower" },
+		],
+	});
+	assert.match(text, /- \*\*Secondary\*\*: gpu_ms \(ms\) lower is better, peak_mb lower is better/);
+	assert.match(text, /independent tradeoff monitors/);
+});
+
+it("says the first attempt changes nothing, so it is the baseline", () => {
+	const text = renderPlan(CONFIG, { objective: "faster", filesInScope: ["src/sort.ts"] });
+	assert.match(text, /The first attempt must change nothing/);
+	assert.match(text, /so it is the baseline every\s+later attempt is measured against/);
+});
+
 it("says so when the agent gave nothing for a part", () => {
 	const text = renderPlan(CONFIG, { objective: "faster", filesInScope: [] });
 	assert.match(text, /## Files in Scope\n- \(none given\)/);

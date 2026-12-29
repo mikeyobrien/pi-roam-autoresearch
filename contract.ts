@@ -266,7 +266,8 @@ export const AutoResearchSessionKind = autoresearchPlugin.thing("session", {
 		},
 		run: {
 			label: messages.message("tickRun"),
-			gives: ["read", "configure"],
+			// Pause is here too: the loop stops itself at maxIterations, and the agent's tool is what sets the mode.
+			gives: ["read", "configure", "pause"],
 			atLeast: participant,
 			for: "all",
 		},
@@ -341,6 +342,13 @@ export type SessionStartAnswer =
 	| { session: SessionThingId; folder: string; config: SessionConfig; mode: Mode; projection: Projection }
 	| { error: string };
 
+/** A metric watched beside the primary one: a tradeoff monitor, never a keep on its own. */
+export const SecondaryMetric = obj({
+	name: MetricName,
+	unit: opt(MetricUnit),
+	direction: Direction,
+});
+
 /** What `autoresearch_plan` takes: the durable plan, and the benchmark harness when the agent gives one. */
 export const PlanInput = obj({
 	session: SessionThingId,
@@ -355,6 +363,13 @@ export const PlanInput = obj({
 	offLimits: opt(described(arr(str({ min: 1, max: 500 }), { max: 100 }), "What must not be touched.")),
 	/** Hard rules the loop must keep: tests pass, precision kept, no benchmark overfitting. */
 	constraints: opt(described(arr(str({ min: 1, max: 500 }), { max: 100 }), "Hard rules the loop must keep.")),
+	/** Metrics watched beside the primary one, for tradeoffs: named in the plan, never a keep on their own. */
+	secondaryMetrics: opt(
+		described(
+			arr(SecondaryMetric, { max: 8 }),
+			"Metrics watched beside the primary one (a tradeoff monitor, never a keep on its own).",
+		),
+	),
 	/** What has been tried so far: wins, insights, dead ends. */
 	tried: opt(described(str({ max: 4000 }), "What has been tried so far.")),
 	/** The benchmark script, written to `.auto/measure.sh`; left out, an existing one is kept as it is. */
@@ -377,6 +392,7 @@ export type PlanInput = {
 	filesInScope: string[];
 	offLimits?: string[];
 	constraints?: string[];
+	secondaryMetrics?: { name: string; unit?: string; direction: Direction }[];
 	tried?: string;
 	measure?: string;
 	checks?: string;

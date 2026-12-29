@@ -23,8 +23,9 @@ and the dashboard is for following and steering a run.
 
 **The plan (settled).** Upstream's create step is a skill that has the agent write `.auto/prompt.md` and the harness
 before the first attempt. Here `autoresearch_plan` does it: the playbook's headings are upstream's, filled from what
-the agent knows and the session's settings, with `.auto/measure.sh` and `.auto/checks.sh` written when the agent gives
-them and existing files kept unless `replace` is true. `.auto/prompt.md` is read into the agent's context before
+the agent knows and the session's settings (secondary metrics included), with `.auto/measure.sh` and `.auto/checks.sh`
+written when the agent gives them and existing files kept unless `replace` is true. The plan says the first attempt
+changes nothing, so it is the baseline. `.auto/prompt.md` is read into the agent's context before
 every request (bounded), so the plan is there at the start of a session and again after compaction. No human
 confirmation gate: upstream has none either.
 
@@ -227,6 +228,12 @@ The bootstrap the port settled on: the session thing's `make` is open to agents,
 or reuses it with the session's own folder, so no person makes the thing or picks a folder. `autoresearch_plan` then
 writes the playbook and the harness from what the agent knows, and `.auto/prompt.md` comes back into its context on
 every request.
+
+**Truthful keeps, baseline, noise, limits (settled).** A keep is a commit: the runner checks the repository and the git
+author identity up front and refuses an attempt whose `git add`/`git commit` fails, so the log never claims a commit
+that did not happen. The plan makes the first attempt an unchanged measurement, the baseline. Repeated `METRIC` lines
+report their spread, kept with the run, and a single-metric gain inside it (or the baseline's spread) is discarded as
+noise. Reaching `maxIterations` pauses the session's mode, as upstream's loop stops itself.
 
 ## 8. Decisions to settle before coding the host adapter
 

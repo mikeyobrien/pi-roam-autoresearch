@@ -34,6 +34,47 @@ export function parseMetricLines(output: string): Map<string, number> {
 	return metrics;
 }
 
+/**
+ * Every value each metric was printed with, in output order: a benchmark that repeats `METRIC name=value` reports
+ * samples of the same metric, and their spread says how much the measurement moves on its own.
+ */
+export function parseMetricSamples(output: string): Map<string, number[]> {
+	const samples = new Map<string, number[]>();
+	const regex = new RegExp(`^${METRIC_LINE_PREFIX}\\s+([\\w.µ]+)=(\\S+)\\s*$`, "gm");
+	let match: RegExpExecArray | null = regex.exec(output);
+	while (match !== null) {
+		const name = match[1];
+		if (!DENIED_METRIC_NAMES.has(name)) {
+			const value = Number(match[2]);
+			if (Number.isFinite(value)) {
+				const list = samples.get(name);
+				if (list === undefined) samples.set(name, [value]);
+				else list.push(value);
+			}
+		}
+		match = regex.exec(output);
+	}
+	return samples;
+}
+
+/** What a metric's samples spread over: its smallest and largest value, and how many there were. */
+export interface Spread {
+	min: number;
+	max: number;
+	samples: number;
+}
+
+/** The spread of one metric's samples; `undefined` with fewer than two of them. */
+export function spreadOf(samples: readonly number[] | undefined): Spread | undefined {
+	if (samples === undefined || samples.length < 2) return undefined;
+	return { min: Math.min(...samples), max: Math.max(...samples), samples: samples.length };
+}
+
+/** How far apart a metric's samples are: its largest value less its smallest; 0 when there is no spread to read. */
+export function spreadWidth(spread: Spread | undefined): number {
+	return spread === undefined ? 0 : spread.max - spread.min;
+}
+
 /** A bounded tail of command output, and whether anything was left out. */
 export interface Tail {
 	content: string;

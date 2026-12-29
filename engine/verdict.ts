@@ -2,8 +2,8 @@
 // verdict, its metric, its ASI, and the frontier branches a Pareto keep maintains. Pure: no process, no file, no Pi.
 // Upstream provenance and license: see `engine/NOTICE.md`.
 import { findBestMetric, isBetter } from "./confidence.ts";
-import type { ReconstructedRun } from "./jsonl.ts";
-import { formatNum, parseMetricLines } from "./metrics.ts";
+import { firstSuccessfulRun, type ReconstructedRun } from "./jsonl.ts";
+import { formatNum, parseMetricLines, type Spread, spreadOf, spreadWidth } from "./metrics.ts";
 import {
 	buildParetoCandidates,
 	classifyCandidate,
@@ -47,6 +47,18 @@ export interface ExperimentOutcome {
 	checksTimedOut: boolean;
 	checksDuration: number;
 	durationSeconds: number;
+	/** Every value each metric was printed with, when the benchmark printed some more than once. */
+	samples?: ReadonlyMap<string, readonly number[]>;
+}
+
+/** The spread a run recorded in its `asi`, when it recorded one: how far its own samples reached. */
+function recordedSpread(asi: Record<string, unknown> | undefined): Spread | undefined {
+	const value = asi?.spread;
+	if (typeof value !== "object" || value === null) return undefined;
+	const { min, max, samples } = value as { min?: unknown; max?: unknown; samples?: unknown };
+	if (typeof min !== "number" || typeof max !== "number" || typeof samples !== "number") return undefined;
+	if (!Number.isFinite(min) || !Number.isFinite(max)) return undefined;
+	return { min, max, samples };
 }
 
 /** The METRIC lines of one run's output, split into the primary and the tracked secondary metrics. */
@@ -190,12 +202,22 @@ export function decideExperiment(
 		}
 	} else {
 		metric = parsed.primary ?? 0;
+		// A benchmark that prints the same metric more than once says how far its own measurement moves; a gain
+		// inside that spread is noise, not an improvement. The baseline's recorded spread is the floor too, so a
+		// run that printed one value cannot claim a win the code cannot hold.
+		const floor = Math.max(
+			spreadWidth(spreadOf(outcome.samples?.get(session.metricName))),
+			spreadWidth(recordedSpread(firstSuccessfulRun(session.results, session.currentSegment)?.asi)),
+		);
 		const improved = prevBest === null || isBetter(metric, prevBest, session.bestDirection);
+		const beyondNoise = prevBest === null || floor === 0 || Math.abs(prevBest - metric) > floor;
 		const keepTie = params.keep_on_tie === true && prevBest !== null && metric === prevBest;
-		status = improved || keepTie ? "keep" : "discard";
+		status = (improved && beyondNoise) || keepTie ? "keep" : "discard";
 		if (status === "discard" && prevBest !== null) {
 			if (metric === prevBest) {
 				discardReason = `tied best ${session.metricName} (${formatNum(prevBest, session.metricUnit)}; pass keep_on_tie: true to keep)`;
+			} else if (improved && !beyondNoise) {
+				discardReason = `${session.metricName} ${formatNum(metric, session.metricUnit)} is within the noise of best ${formatNum(prevBest, session.metricUnit)} (spread ${formatNum(floor, session.metricUnit)}; a gain inside it is not a keep)`;
 			} else {
 				const pctNote = prevBest !== 0 ? ` (${metric > prevBest ? "+" : ""}${percent(metric, prevBest)}%)` : "";
 				discardReason = `${session.metricName} ${formatNum(metric, session.metricUnit)} did not beat best ${formatNum(prevBest, session.metricUnit)}${pctNote}`;
@@ -205,6 +227,10 @@ export function decideExperiment(
 
 	const asi: Record<string, unknown> =
 		params.asi && typeof params.asi === "object" && !Array.isArray(params.asi) ? { ...params.asi } : {};
+	// The spread this run's own samples showed, kept with the run so later runs know the floor it set.
+	const primarySpread = spreadOf(outcome.samples?.get(session.metricName));
+	if (primarySpread !== undefined)
+		asi.spread = { min: primarySpread.min, max: primarySpread.max, samples: primarySpread.samples };
 	if (typeof params.hypothesis === "string" && params.hypothesis.trim() && !asi.hypothesis)
 		asi.hypothesis = params.hypothesis.trim();
 	if (typeof params.revisits_run === "number" && Number.isInteger(params.revisits_run) && params.revisits_run > 0) {

@@ -15,6 +15,13 @@ export const CHECKS_FILE = `${AUTO_DIR}/checks.sh`;
 /** How much of the plan is put in the agent's context at most; the file holds all of it. */
 export const PROMPT_PROMPT_MAX_CHARS = 16_000;
 
+/** A metric the session watches beside the primary one: a tradeoff monitor, never a keep on its own. */
+export type SecondaryMetric = {
+	name: string;
+	unit?: string;
+	direction: "lower" | "higher";
+};
+
 /** What the agent tells the plan: what it optimizes, what it may touch, and what it must not. */
 export type PlanFields = {
 	/** What is being optimized, in a sentence: the workload and the goal. */
@@ -25,6 +32,8 @@ export type PlanFields = {
 	offLimits?: readonly string[];
 	/** Hard rules: tests pass, no benchmark overfitting, precision kept. */
 	constraints?: readonly string[];
+	/** Metrics watched beside the primary one, for tradeoffs. */
+	secondaryMetrics?: readonly SecondaryMetric[];
 	/** What has been tried so far: wins, insights, dead ends. */
 	tried?: string;
 };
@@ -51,6 +60,17 @@ function metrics(config: SessionConfig): string {
 	return `- **${config.metricName}**${unit}, ${config.direction} is better`;
 }
 
+/** The metrics watched beside the primary one, as the plan shows them; `undefined` when the agent named none. */
+function secondary(metrics: readonly SecondaryMetric[] | undefined): string | undefined {
+	const kept = (metrics ?? []).filter((metric) => metric.name.trim() !== "");
+	if (kept.length === 0) return undefined;
+	const shown = kept.map((metric) => {
+		const unit = metric.unit === undefined || metric.unit === "" ? "" : ` (${metric.unit})`;
+		return `${metric.name}${unit} ${metric.direction} is better`;
+	});
+	return `- **Secondary**: ${shown.join(", ")} — independent tradeoff monitors`;
+}
+
 /** The session's limits as the plan shows them. */
 function limits(config: SessionConfig): string {
 	const lines: string[] = [];
@@ -72,6 +92,7 @@ function limits(config: SessionConfig): string {
 export function renderPlan(config: SessionConfig, fields: PlanFields): string {
 	const name = config.name.trim() === "" ? "AutoResearch session" : config.name.trim();
 	const objective = fields.objective.trim();
+	const watched = secondary(fields.secondaryMetrics);
 	return [
 		`# Autoresearch: ${name}`,
 		"",
@@ -80,12 +101,15 @@ export function renderPlan(config: SessionConfig, fields: PlanFields): string {
 		"",
 		"## Metrics",
 		metrics(config),
+		...(watched === undefined ? [] : [watched]),
 		"",
 		limits(config),
 		"",
 		"## How to Run",
 		`\`./${MEASURE_FILE}\` — outputs \`METRIC name=number\` lines, one for every metric above.`,
 		`\`./${CHECKS_FILE}\`, when present, runs after a passing benchmark and must exit 0.`,
+		"The first attempt must change nothing: run the benchmark on the code as it is, so it is the baseline every",
+		"later attempt is measured against. Change one thing per attempt after that.",
 		"",
 		"## Files in Scope",
 		bullets(fields.filesInScope, "(none given)"),

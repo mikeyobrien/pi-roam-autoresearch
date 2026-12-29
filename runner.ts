@@ -6,7 +6,14 @@ import type { Mode, SessionConfig } from "./contract.ts";
 import { type Exec, restoreLastKeptCode, SESSION_FILE_EXCLUDES } from "./engine/attempts.ts";
 import { computeConfidence, currentResults, findBaselineMetric } from "./engine/confidence.ts";
 import { hasAutoresearchConfigHeader, type ReconstructedRun, reconstructJsonlState } from "./engine/jsonl.ts";
-import { EXPERIMENT_MAX_BYTES, EXPERIMENT_MAX_LINES, formatNum, truncateTail } from "./engine/metrics.ts";
+import {
+	EXPERIMENT_MAX_BYTES,
+	EXPERIMENT_MAX_LINES,
+	formatNum,
+	parseMetricSamples,
+	spreadOf,
+	truncateTail,
+} from "./engine/metrics.ts";
 import { AUTO_DIR } from "./engine/paths.ts";
 import { formatDuration, summarizeTiming, TimingCollector, timingSummary } from "./engine/timing.ts";
 import { selectExperimentTips } from "./engine/tips.ts";
@@ -140,6 +147,18 @@ export async function runExperiment(
 		throw new ExperimentRefused("this session has no folder set; call autoresearch_experiment_set first");
 	const workDir = config.workDir;
 
+	const git: Exec = async (cmd, args, opts) => {
+		let text = "";
+		const exit = await machine.exec([cmd, ...args], {
+			cwd: opts.cwd,
+			timeoutMs: opts.timeout,
+			onOutput: (chunk) => {
+				text += chunk;
+			},
+		});
+		return { code: exit.exitCode, stdout: text, stderr: "" };
+	};
+
 	const logText = (await machine.readText(`${workDir}/${LOG_FILE}`)) ?? "";
 	const reconstructed = reconstructJsonlState(logText);
 	// A log with a config header says which metric its runs measured; a log without one (a folder from an older
@@ -173,6 +192,11 @@ export async function runExperiment(
 		throw new ExperimentRefused(
 			`${MEASURE_SCRIPT} exists: run it instead of a custom command, or omit command to run ./${MEASURE_SCRIPT}`,
 		);
+
+	// A keep is a commit: without a repository and an author identity there is none to make, and a run that cannot be
+	// committed must not be logged as one. Said up front, before the benchmark runs.
+	const gitProblem = await gitCommitProblem(git, workDir);
+	if (gitProblem !== undefined) throw new ExperimentRefused(`${gitProblem} Nothing was run or logged.`);
 
 	const timeoutMs = (request.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000;
 	const startedAt = machine.now();
@@ -216,6 +240,7 @@ export async function runExperiment(
 	timing.finish(runEndedAt);
 	const runTiming = { ...summarizeTiming(timing.spans), warnings: timing.warnings };
 	const parsed = parseExperimentMetrics(output, session.metricName);
+	const samples = parseMetricSamples(output);
 	const problem = benchmarkPassed && checksPass !== false ? requiredMetricProblem(session, parsed) : null;
 	if (problem !== null) {
 		const tail = truncateTail(output, { maxLines: EXPERIMENT_MAX_LINES, maxBytes: EXPERIMENT_MAX_BYTES });
@@ -234,6 +259,7 @@ export async function runExperiment(
 			checksTimedOut,
 			checksDuration,
 			durationSeconds,
+			samples,
 		},
 		session,
 		{
@@ -246,17 +272,6 @@ export async function runExperiment(
 	);
 
 	const runNumber = reconstructed.results.length + 1;
-	const git: Exec = async (cmd, args, opts) => {
-		let text = "";
-		const exit = await machine.exec([cmd, ...args], {
-			cwd: opts.cwd,
-			timeoutMs: opts.timeout,
-			onOutput: (chunk) => {
-				text += chunk;
-			},
-		});
-		return { code: exit.exitCode, stdout: text, stderr: "" };
-	};
 
 	let commit = "";
 	try {
@@ -275,22 +290,22 @@ export async function runExperiment(
 		})}`;
 		const options = { cwd: workDir, timeout: GIT_TIMEOUT_MS };
 		const added = await git("git", ["add", "-A", "--", ".", ...SESSION_FILE_EXCLUDES], options);
-		if (added.code !== 0) {
-			gitSummary += `\n⚠️ git add failed: ${added.stdout.trim().slice(0, 200)}`;
+		if (added.code !== 0)
+			throw new ExperimentRefused(
+				`git add failed, so this keep was not logged: ${added.stdout.trim().slice(0, 300)} Fix git and run the experiment again.`,
+			);
+		const quiet = await git("git", ["diff", "--cached", "--quiet"], options);
+		if (quiet.code === 0) {
+			gitSummary += "\n📝 Git: nothing to commit (the code tree is clean)";
 		} else {
-			const quiet = await git("git", ["diff", "--cached", "--quiet"], options);
-			if (quiet.code === 0) {
-				gitSummary += "\n📝 Git: nothing to commit (the code tree is clean)";
-			} else {
-				const committed = await git("git", ["commit", "-m", message], options);
-				if (committed.code === 0) {
-					gitSummary += `\n📝 Git: committed — ${committed.stdout.split("\n")[0] ?? ""}`;
-					const sha = await git("git", ["rev-parse", "--short=7", "HEAD"], options);
-					if (sha.code === 0 && sha.stdout.trim().length >= 7) commit = sha.stdout.trim();
-				} else {
-					gitSummary += `\n⚠️ git commit failed: ${committed.stdout.trim().slice(0, 200)}`;
-				}
-			}
+			const committed = await git("git", ["commit", "-m", message], options);
+			if (committed.code !== 0)
+				throw new ExperimentRefused(
+					`git commit failed, so this keep was not logged: ${committed.stdout.trim().slice(0, 300)} The change is staged; fix git and run the experiment again.`,
+				);
+			gitSummary += `\n📝 Git: committed — ${committed.stdout.split("\n")[0] ?? ""}`;
+			const sha = await git("git", ["rev-parse", "--short=7", "HEAD"], options);
+			commit = sha.code === 0 && sha.stdout.trim().length >= 7 ? sha.stdout.trim() : "";
 		}
 		if (verdict.frontierBranch !== undefined) {
 			const branch = await git("git", ["branch", "-f", verdict.frontierBranch, "HEAD"], options);
@@ -367,14 +382,23 @@ export async function runExperiment(
 	else if (checksPass === false) lines.push(`💥 Checks failed in ${formatDuration(checksDuration)}`);
 	else if (verdict.status === "discard" && verdict.discardReason !== undefined)
 		lines.push(`Discard reason: ${verdict.discardReason}`);
+	// How far this run's own samples reached, when the benchmark printed the metric more than once: a gain inside
+	// the spread is noise, and the verdict says so.
+	const spread = spreadOf(samples.get(session.metricName));
+	const spreadText =
+		spread === undefined
+			? ""
+			: ` (spread ${formatNum(spread.min, session.metricUnit)}–${formatNum(spread.max, session.metricUnit)} over ${spread.samples} samples)`;
 	if (baseline !== null) {
 		let line = `Baseline ${session.metricName}: ${formatNum(baseline, session.metricUnit)}`;
 		if (segmentCount > 1 && verdict.metric > 0 && verdict.status !== "crash") {
-			line += ` | this: ${formatNum(verdict.metric, session.metricUnit)}`;
+			line += ` | this: ${formatNum(verdict.metric, session.metricUnit)}${spreadText}`;
 		} else if (verdict.status === "keep" && verdict.metric > 0) {
-			line += " (new baseline)";
+			line += ` (new baseline)${spreadText}`;
 		}
 		lines.push(line);
+	} else if (spreadText !== "") {
+		lines.push(`Spread ${session.metricName}: ${spreadText.trim().slice(1, -1)}`);
 	}
 	if (verdict.note !== undefined) lines.push(verdict.note);
 	lines.push(`⏱ ${timingSummary(runTiming)}`);
@@ -406,6 +430,15 @@ export async function runExperiment(
 	if (tips.length > 0) lines.push("", ...tips);
 	lines.push(`\n${tail.content}`, `[Full output: ${runLog}]`);
 
+	// The segment reached its limit: the loop stops itself, as upstream's does, and stays stopped until the agent
+	// starts a new segment with autoresearch_experiment_set.
+	const limitReached = limit !== null && segmentCount >= limit;
+	const nextMode: Mode = limitReached ? "paused" : mode;
+	if (limitReached)
+		lines.push(
+			`\n🛑 Maximum experiments reached (${limit}): the loop is paused. Call autoresearch_experiment_set to start a new segment.`,
+		);
+
 	return {
 		run: runNumber,
 		status: verdict.status,
@@ -413,8 +446,30 @@ export async function runExperiment(
 		summary: lines.join("\n").slice(0, 4000),
 		output: tail.content.slice(0, EXPERIMENT_MAX_BYTES),
 		...(gitSummary === "" ? {} : { git: gitSummary.trim().slice(0, 500) }),
-		mode,
+		mode: nextMode,
 	};
+}
+
+/**
+ * Why a keep cannot be committed in `workDir`: no git repository there, or no author identity to sign the commit with.
+ * `undefined` when git can commit. Checked before the benchmark runs, so a run whose keep could not be committed is
+ * never started, and a commit that fails is never logged as a keep.
+ */
+async function gitCommitProblem(git: Exec, workDir: string): Promise<string | undefined> {
+	const options = { cwd: workDir, timeout: GIT_TIMEOUT_MS };
+	const repo = await git("git", ["rev-parse", "--git-dir"], options);
+	if (repo.code !== 0)
+		return "this folder is not a git repository: a keep is a commit, so work in a git repository (or git init it)";
+	const missing: string[] = [];
+	for (const key of ["user.name", "user.email"]) {
+		const read = await git("git", ["config", "--get", key], options);
+		if (read.code !== 0 || read.stdout.trim() === "") missing.push(key);
+	}
+	if (missing.length > 0) {
+		const set = missing.map((key) => `git config ${key} "<yours>"`).join(" and ");
+		return `git has no ${missing.join(" or ")} to author the keep's commit: set ${set} in this repository`;
+	}
+	return undefined;
 }
 
 function trailingNonKeep(results: readonly ReconstructedRun[], segment: number): number {

@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+### Fixed
+
+- A keep whose commit failed is no longer logged as a keep. Git is checked before the benchmark runs: no repository, or
+  no `user.name`/`user.email`, is refused with what to set and nothing runs or is logged; a failed `git add` or
+  `git commit` refuses the attempt, so a run never claims a commit that did not happen.
+- The baseline is now the first attempt on unchanged code: the plan template and the tool instructions say so, so a
+  later gain is measured against the code as it was.
+- Noise is measured and respected: repeated `METRIC` lines report their spread (min–max, samples), the spread is kept
+  with the run, and a single-metric gain inside it (or inside the baseline's spread) is discarded as noise.
+- The loop stops itself at `maxIterations`: the run answers the limit and the session's mode turns to `paused`, as
+  upstream does, until the agent starts a new segment.
+- `autoresearch_plan` can declare secondary metrics; they are named in the plan's Metrics section as tradeoff
+  monitors.
+
 ### Added
 
 - `autoresearch_plan`: the session's durable plan before the first experiment. It writes `.auto/prompt.md` with

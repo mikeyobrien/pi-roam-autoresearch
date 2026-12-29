@@ -190,6 +190,42 @@ it("refuses a custom command while the measure script exists, and a session past
 	);
 });
 
+it("refuses before running when git has no author identity, and logs nothing", async () => {
+	writeMeasure("10");
+	git(repo, "config", "--unset", "user.email");
+	git(repo, "config", "--unset", "user.name");
+	await assert.rejects(
+		() => runExperiment(localMachine(), config(), "on", { description: "no identity" }),
+		(error: unknown) =>
+			error instanceof ExperimentRefused &&
+			/user\.name/.test(error.message) &&
+			/user\.email/.test(error.message) &&
+			/Nothing was run or logged/.test(error.message),
+	);
+	assert.equal(fs.existsSync(path.join(repo, ".auto/log.jsonl")), false, "nothing was logged");
+});
+
+it("a commit that fails is never logged as a keep", async () => {
+	writeMeasure("10");
+	fs.writeFileSync(path.join(repo, "work.txt"), "better\n");
+	const hook = path.join(repo, ".git", "hooks", "pre-commit");
+	fs.writeFileSync(hook, "#!/usr/bin/env bash\nexit 1\n");
+	fs.chmodSync(hook, 0o755);
+	await assert.rejects(
+		() => runExperiment(localMachine(), config(), "on", { description: "commit fails" }),
+		(error: unknown) => error instanceof ExperimentRefused && /git commit failed/.test(error.message),
+	);
+	assert.equal(fs.existsSync(path.join(repo, ".auto/log.jsonl")), false, "no keep was logged");
+	assert.equal(git(repo, "log", "-1", "--format=%s"), "initial", "no commit was made");
+});
+
+it("reports the spread its samples showed and pauses the loop at the limit", async () => {
+	writeScript("measure.sh", 'echo "METRIC total_ms=44"; echo "METRIC total_ms=47"; echo "METRIC total_ms=50"\n');
+	const result = await runExperiment(localMachine(), config({ maxIterations: 1 }), "on", { description: "noisy" });
+	assert.match(result.summary, /spread 44ms–50ms over 3 samples/);
+	assert.match(result.summary, /Maximum experiments reached \(1\): the loop is paused/);
+	assert.equal(result.mode, "paused");
+});
 it("keeps the full output on disk and only the tail in the answer", async () => {
 	writeScript("measure.sh", "for i in $(seq 1 30); do echo line-$i; done\necho 'METRIC total_ms=10'\n");
 	const result = await runExperiment(localMachine(), config(), "on", { description: "noisy" });

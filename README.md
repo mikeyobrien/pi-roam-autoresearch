@@ -14,7 +14,9 @@ needed and nothing is read from `~/.pi/agent`.
   works in — or at `folder` when the agent names another on This device — sets the metric and limits, and turns the
   loop on. Nothing is set up by hand: a person asks the agent to start AutoResearch, and the agent does the rest.
 - **`autoresearch_plan`** — writes the session's durable plan, `.auto/prompt.md`, from what the agent knows and the
-  session's settings: objective, metrics, how to run, files in scope, off limits, constraints, what's been tried. Given
+  session's settings: objective, metrics, the secondary metrics it names, how to run, files in scope, off limits,
+  constraints, what's been tried. It says the first attempt must change nothing, so its measurement is the baseline.
+  Given
   `measure` and `checks`, it writes the benchmark (`.auto/measure.sh`) and the correctness gate (`.auto/checks.sh`) as
   well. A file already there is kept as it is unless `replace` is true. The plan is read back into the agent's context
   from `.auto/prompt.md` before every request, so the agent has it at the start of a session and again after
@@ -94,6 +96,17 @@ attempt, which is never committed.
 - **The plan is a file, not a switch.** `autoresearch_plan` writes `.auto/prompt.md`, `.auto/measure.sh` and
   `.auto/checks.sh` and never touches another file; a file already there is kept unless the agent says `replace`. A
   benchmark script is written executable, and nothing is run until the agent calls `autoresearch_experiment`.
+- **A keep is a commit.** Git is checked before the benchmark runs: no repository, or no `user.name`/`user.email`
+  to author the commit, is refused with what to set and nothing is run or logged. A `git add` or `git commit` that
+  fails refuses the attempt too, so a keep is never logged with a commit that did not happen.
+- **The baseline is the first attempt.** The plan and the tool instructions say so: the first run changes no code, so
+  later deltas are measured against the code as it was.
+- **Noise is measured.** A benchmark that prints the same `METRIC` more than once reports the spread of its samples
+  (min–max, and how many). A gain inside that spread, or inside the baseline's recorded spread, is discarded as noise
+  instead of kept.
+- **The loop stops itself.** When a segment reaches `maxIterations`, the run answers the limit and the session's mode
+  turns to `paused`; the next attempt is refused until the agent starts a new segment with
+  `autoresearch_experiment_set`.
 - **The page never edits git or `.auto/`.** It reads the projection and calls the session's own methods.
 
 ## How it differs from upstream pi-autoresearch

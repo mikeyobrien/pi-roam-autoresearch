@@ -75,6 +75,11 @@ a tool call, and keep the dashboard for following and steering a run, not for se
 - This device only: the server facet reads `<folder>/.auto/log.jsonl` on this machine, and the worker runs
   `.auto/measure.sh`, `.auto/checks.sh` and git in the session's folder. The plan tool writes only inside that folder,
   through the same This-device check the attempt runner makes.
+- A keep is a commit: the runner checks the repository and the git author identity before the benchmark runs, and a
+  failed `git add`/`git commit` refuses the attempt instead of logging a keep. Never record a commit that did not
+  happen.
+- The first attempt changes no code: it is the baseline. A gain inside the spread a benchmark's own repeated `METRIC`
+  lines show (or the baseline's recorded spread) is noise, not a keep. Reaching `maxIterations` pauses the session.
 - Never `git clean`: a revert saves the attempt ref, resets and checks out, but deletes no untracked file.
 - `.auto/log.jsonl` is the single source of truth; the page reads the projection and never edits git or `.auto/`.
 
