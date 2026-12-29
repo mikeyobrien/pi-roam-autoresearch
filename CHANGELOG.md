@@ -2,6 +2,17 @@
 
 ### Fixed
 
+- The baseline's spread no longer poisons the segment: the noise floor is the run's own spread and the median of the
+  segment's recent runs' spreads, the baseline left out, so one noisy baseline cannot set it for good; the discard
+  reason names the floor and where it came from.
+- A metric printed more than once is the median of its samples, not the last one: one slow round no longer decides a
+  comparison. The answer and the run's asi say the value is a median and how many samples it came from. A single
+  sample behaves exactly as before.
+- The baseline is robust: the baseline benchmark is run again until the primary metric has three samples (a script
+  that prints its own repeats needs one round), and their median is the baseline; the repeats are kept in the run's
+  asi. The reported delta is therefore against what the code measured, not one round on a loaded machine.
+- `autoresearch_session_start` no longer re-points a session thing at another folder: a session thing holds one
+  folder, and another folder gets its own thing, so an earlier folder's log stays where it was.
 - A keep whose commit failed is no longer logged as a keep. Git is checked before the benchmark runs: no repository, or
   no `user.name`/`user.email`, is refused with what to set and nothing runs or is logged; a failed `git add` or
   `git commit` refuses the attempt, so a run never claims a commit that did not happen.

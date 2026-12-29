@@ -1,9 +1,9 @@
 // Extracted from upstream `index.ts`: how one experiment run's output becomes a keep/discard/crash/checks_failed
 // verdict, its metric, its ASI, and the frontier branches a Pareto keep maintains. Pure: no process, no file, no Pi.
 // Upstream provenance and license: see `engine/NOTICE.md`.
-import { findBestMetric, isBetter } from "./confidence.ts";
+import { currentResults, findBestMetric, isBetter, sortedMedian } from "./confidence.ts";
 import { firstSuccessfulRun, type ReconstructedRun } from "./jsonl.ts";
-import { formatNum, parseMetricLines, type Spread, spreadOf, spreadWidth } from "./metrics.ts";
+import { formatNum, parseMetricSamples, type Spread, spreadOf, spreadWidth } from "./metrics.ts";
 import {
 	buildParetoCandidates,
 	classifyCandidate,
@@ -71,15 +71,43 @@ export interface ParsedMetrics {
 	all: Record<string, number> | null;
 }
 
-/** Reads the `METRIC` lines of untrusted command output. */
+/**
+ * Reads the `METRIC` lines of untrusted command output: a metric's value is the median of the samples it printed, so
+ * one slow round cannot decide a comparison. A metric printed once is that one value, as before.
+ */
 export function parseExperimentMetrics(output: string, metricName: string): ParsedMetrics {
-	const map = parseMetricLines(output);
+	const samples = parseMetricSamples(output);
+	const map = new Map<string, number>();
+	for (const [name, values] of samples) map.set(name, sortedMedian(values));
 	const primary = map.get(metricName) ?? null;
 	const secondary: Record<string, number> = {};
 	for (const [name, value] of map) {
 		if (name !== metricName) secondary[name] = value;
 	}
 	return { primary, secondary, all: map.size > 0 ? Object.fromEntries(map) : null };
+}
+
+/** How many of the segment's recent runs the noise floor reads, so one noisy baseline cannot set it for good. */
+const RECENT_NOISE_RUNS = 5;
+
+/**
+ * The noise floor a run must beat to be kept: how far the run's own samples spread, and how far the segment's recent
+ * runs spread (the median of their recorded widths, the baseline left out so one noisy baseline cannot set a floor for
+ * the whole segment). 0 when neither is known.
+ */
+export function noiseFloor(
+	session: VerdictSession,
+	samples: ReadonlyMap<string, readonly number[]> | undefined,
+): { floor: number; recent: number } {
+	const own = spreadWidth(spreadOf(samples?.get(session.metricName)));
+	const baseline = firstSuccessfulRun(session.results, session.currentSegment);
+	const widths = currentResults(session.results, session.currentSegment)
+		.filter((run) => run.run !== baseline?.run)
+		.map((run) => spreadWidth(recordedSpread(run.asi)))
+		.filter((width) => width > 0)
+		.slice(-RECENT_NOISE_RUNS);
+	const recent = widths.length === 0 ? 0 : sortedMedian(widths);
+	return { floor: Math.max(own, recent), recent };
 }
 
 /**
@@ -203,12 +231,9 @@ export function decideExperiment(
 	} else {
 		metric = parsed.primary ?? 0;
 		// A benchmark that prints the same metric more than once says how far its own measurement moves; a gain
-		// inside that spread is noise, not an improvement. The baseline's recorded spread is the floor too, so a
-		// run that printed one value cannot claim a win the code cannot hold.
-		const floor = Math.max(
-			spreadWidth(spreadOf(outcome.samples?.get(session.metricName))),
-			spreadWidth(recordedSpread(firstSuccessfulRun(session.results, session.currentSegment)?.asi)),
-		);
+		// inside that spread is noise, not an improvement. The floor is this run's spread and the median of the
+		// segment's recent spreads (the baseline left out): a noisy baseline cannot set it for the whole segment.
+		const { floor, recent } = noiseFloor(session, outcome.samples);
 		const improved = prevBest === null || isBetter(metric, prevBest, session.bestDirection);
 		const beyondNoise = prevBest === null || floor === 0 || Math.abs(prevBest - metric) > floor;
 		const keepTie = params.keep_on_tie === true && prevBest !== null && metric === prevBest;
@@ -217,7 +242,11 @@ export function decideExperiment(
 			if (metric === prevBest) {
 				discardReason = `tied best ${session.metricName} (${formatNum(prevBest, session.metricUnit)}; pass keep_on_tie: true to keep)`;
 			} else if (improved && !beyondNoise) {
-				discardReason = `${session.metricName} ${formatNum(metric, session.metricUnit)} is within the noise of best ${formatNum(prevBest, session.metricUnit)} (spread ${formatNum(floor, session.metricUnit)}; a gain inside it is not a keep)`;
+				const source =
+					recent > 0 && recent >= spreadWidth(spreadOf(outcome.samples?.get(session.metricName)))
+						? "recent runs' median"
+						: "this run's samples";
+				discardReason = `${session.metricName} ${formatNum(metric, session.metricUnit)} is within the noise of best ${formatNum(prevBest, session.metricUnit)} (floor ${formatNum(floor, session.metricUnit)} from ${source}; a gain inside it is not a keep)`;
 			} else {
 				const pctNote = prevBest !== 0 ? ` (${metric > prevBest ? "+" : ""}${percent(metric, prevBest)}%)` : "";
 				discardReason = `${session.metricName} ${formatNum(metric, session.metricUnit)} did not beat best ${formatNum(prevBest, session.metricUnit)}${pctNote}`;
@@ -227,10 +256,14 @@ export function decideExperiment(
 
 	const asi: Record<string, unknown> =
 		params.asi && typeof params.asi === "object" && !Array.isArray(params.asi) ? { ...params.asi } : {};
-	// The spread this run's own samples showed, kept with the run so later runs know the floor it set.
-	const primarySpread = spreadOf(outcome.samples?.get(session.metricName));
-	if (primarySpread !== undefined)
+	// The spread this run's own samples showed, kept with the run so later runs know the floor it set, and the fact
+	// that the metric is the median of those samples.
+	const primarySamples = outcome.samples?.get(session.metricName);
+	const primarySpread = spreadOf(primarySamples);
+	if (primarySpread !== undefined) {
 		asi.spread = { min: primarySpread.min, max: primarySpread.max, samples: primarySpread.samples };
+		asi.metric_stat = `median of ${primarySpread.samples} samples`;
+	}
 	if (typeof params.hypothesis === "string" && params.hypothesis.trim() && !asi.hypothesis)
 		asi.hypothesis = params.hypothesis.trim();
 	if (typeof params.revisits_run === "number" && Number.isInteger(params.revisits_run) && params.revisits_run > 0) {

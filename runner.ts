@@ -76,6 +76,8 @@ export class ExperimentRefused extends Error {
 }
 
 const DEFAULT_TIMEOUT_SECONDS = 600;
+/** Samples the baseline's primary metric needs before the baseline is taken: a single round on a loaded machine lies. */
+const BASELINE_SAMPLES = 3;
 const GIT_TIMEOUT_MS = 10_000;
 const CHECKS_MAX_LINES = 80;
 
@@ -202,15 +204,32 @@ export async function runExperiment(
 	const startedAt = machine.now();
 	const timing = new TimingCollector(startedAt);
 	let output = "";
+	// The baseline is the measurement every later delta is read against, so it is not taken from one round on a
+	// loaded machine: the benchmark runs again until the primary metric has BASELINE_SAMPLES samples (a script that
+	// prints its own repeats needs one round), and the median of them is the baseline.
+	const baselineRun = findBaselineMetric(reconstructed.results, session.currentSegment) === null;
+	let metricOutput = "";
+	let runExit: { exitCode: number; timedOut: boolean } = { exitCode: 0, timedOut: false };
+	let baselineRepeats = 0;
 	const runStartedAt = machine.now();
-	const runExit = await machine.exec(["bash", "-c", command], {
-		cwd: workDir,
-		timeoutMs,
-		onOutput: (chunk) => {
-			output += chunk;
-			timing.feed(chunk, "stdout", machine.now());
-		},
-	});
+	for (;;) {
+		let round = "";
+		const exit = await machine.exec(["bash", "-c", command], {
+			cwd: workDir,
+			timeoutMs,
+			onOutput: (chunk) => {
+				round += chunk;
+				timing.feed(chunk, "stdout", machine.now());
+			},
+		});
+		baselineRepeats++;
+		output = round;
+		metricOutput += `${round}\n`;
+		runExit = exit;
+		if (!baselineRun || exit.exitCode !== 0 || exit.timedOut) break;
+		if ((parseMetricSamples(metricOutput).get(session.metricName)?.length ?? 0) >= BASELINE_SAMPLES) break;
+		if (baselineRepeats >= BASELINE_SAMPLES) break;
+	}
 	const runEndedAt = machine.now();
 	timing.spans.push({ name: "experiment", startedAt: runStartedAt, endedAt: runEndedAt, source: "automatic" });
 	const durationSeconds = (runEndedAt - runStartedAt) / 1000;
@@ -239,8 +258,8 @@ export async function runExperiment(
 
 	timing.finish(runEndedAt);
 	const runTiming = { ...summarizeTiming(timing.spans), warnings: timing.warnings };
-	const parsed = parseExperimentMetrics(output, session.metricName);
-	const samples = parseMetricSamples(output);
+	const parsed = parseExperimentMetrics(metricOutput, session.metricName);
+	const samples = parseMetricSamples(metricOutput);
 	const problem = benchmarkPassed && checksPass !== false ? requiredMetricProblem(session, parsed) : null;
 	if (problem !== null) {
 		const tail = truncateTail(output, { maxLines: EXPERIMENT_MAX_LINES, maxBytes: EXPERIMENT_MAX_BYTES });
@@ -251,7 +270,8 @@ export async function runExperiment(
 
 	const verdict = decideExperiment(
 		{
-			output,
+			// Every round's output: the value is the median of the samples, not the last round's.
+			output: metricOutput,
 			benchmarkPassed,
 			exitCode: runExit.exitCode,
 			timedOut: runExit.timedOut,
@@ -333,6 +353,9 @@ export async function runExperiment(
 		},
 	];
 	const confidence = computeConfidence(results, session.currentSegment, session.bestDirection);
+	// The baseline's repeats are kept with the run: the baseline is the median of what they measured.
+	const runAsi =
+		baselineRun && baselineRepeats > 1 ? { ...(verdict.asi ?? {}), baseline_repeats: baselineRepeats } : verdict.asi;
 	const entry = runEntry(
 		runNumber,
 		{
@@ -349,7 +372,7 @@ export async function runExperiment(
 			description: request.description,
 			timestamp: runEndedAt,
 			confidence,
-			asi: verdict.asi,
+			asi: runAsi,
 			timing: runTiming,
 		},
 	);
@@ -388,7 +411,7 @@ export async function runExperiment(
 	const spreadText =
 		spread === undefined
 			? ""
-			: ` (spread ${formatNum(spread.min, session.metricUnit)}–${formatNum(spread.max, session.metricUnit)} over ${spread.samples} samples)`;
+			: ` (median of ${spread.samples} samples, spread ${formatNum(spread.min, session.metricUnit)}–${formatNum(spread.max, session.metricUnit)})`;
 	if (baseline !== null) {
 		let line = `Baseline ${session.metricName}: ${formatNum(baseline, session.metricUnit)}`;
 		if (segmentCount > 1 && verdict.metric > 0 && verdict.status !== "crash") {
@@ -400,6 +423,8 @@ export async function runExperiment(
 	} else if (spreadText !== "") {
 		lines.push(`Spread ${session.metricName}: ${spreadText.trim().slice(1, -1)}`);
 	}
+	if (baselineRun && baselineRepeats > 1)
+		lines.push(`🔁 The baseline benchmark ran ${baselineRepeats} times; its value is the median of those samples.`);
 	if (verdict.note !== undefined) lines.push(verdict.note);
 	lines.push(`⏱ ${timingSummary(runTiming)}`);
 	if (confidence !== null) lines.push(`Confidence: ${confidence.toFixed(1)}`);

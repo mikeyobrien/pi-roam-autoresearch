@@ -338,6 +338,43 @@ it("pauses the loop itself once the segment reaches maxIterations", async () => 
 		assert.match(String(answer.text), /Maximum experiments reached \(1\)/);
 	});
 });
+it("gives another folder its own session thing instead of re-pointing the first", async () => {
+	const machine = await thisDevice();
+	const other = fs.mkdtempSync(path.join(tmpdir(), "autoresearch-other-"));
+	try {
+		await withSession({ machine, folder }, async (h) => {
+			h.respond([
+				fauxAssistantMessage(
+					[
+						fauxToolCall("codemode", {
+							code:
+								"const a = await tools.autoresearch_session_start({ name: 'First', metricName: 'first_ms' }); " +
+								"const b = await tools.autoresearch_session_start({ name: 'Second', metricName: 'second_ms', folder: " +
+								JSON.stringify(other) +
+								" }); " +
+								"return { a: a.session, b: b.session, aFolder: a.folder, bFolder: b.folder };",
+						}),
+					],
+					{ stopReason: "toolUse" },
+				),
+				fauxAssistantMessage([fauxText("Done.")]),
+			]);
+			assert.equal((await h.ask("Start in two folders.", context)).status, "done");
+			const both = jsonOf(lastResult(h)) as { a: string; b: string; aFolder: string; bFolder: string };
+			assert.notEqual(both.a, both.b, "a second folder gets its own session thing");
+			assert.equal(both.aFolder, folder);
+			assert.equal(both.bFolder, other);
+			// The first folder's log still holds the first session's config: it was not re-pointed at the other folder.
+			const first = fs.readFileSync(path.join(folder, ".auto/log.jsonl"), "utf8");
+			assert.match(first, /"metricName":"first_ms"/);
+			assert.equal(first.includes("second_ms"), false);
+			const second = fs.readFileSync(path.join(other, ".auto/log.jsonl"), "utf8");
+			assert.match(second, /"metricName":"second_ms"/);
+		});
+	} finally {
+		fs.rmSync(other, { recursive: true, force: true });
+	}
+});
 it("asks for a folder when the session works nowhere", async () => {
 	await withSession(undefined, async (h) => {
 		const started = await start(h, { name: "Sorting", metricName: "total_ms" });

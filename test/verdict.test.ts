@@ -197,27 +197,9 @@ test("METRIC lines are parsed as data: bounded names, finite values, prototype k
 	assert.equal(metrics.size, 2);
 });
 
-test("a run whose samples spread wider than its gain is discarded as noise", () => {
-	const baseline: ReconstructedRun = { ...run(50), asi: { spread: { min: 44, max: 50, samples: 3 } } };
-	const outcome = {
-		output: "METRIC total_ms=49",
-		benchmarkPassed: true,
-		exitCode: 0,
-		timedOut: false,
-		checksPass: null,
-		checksTimedOut: false,
-		checksDuration: 0,
-		durationSeconds: 1,
-		samples: parseMetricSamples("METRIC total_ms=49"),
-	};
-	const verdict = decideExperiment(outcome, session({ results: [baseline] }), { description: "a 1ms gain" });
-	assert.equal(verdict.status, "discard");
-	assert.match(verdict.discardReason ?? "", /within the noise of best 50/);
-});
-
-test("repeated METRIC lines report a spread with the run, and a gain wider than it is kept", () => {
-	const output = "METRIC total_ms=44\nMETRIC total_ms=47\nMETRIC total_ms=50";
-	const outcome = {
+/** A run's benchmark outcome with the samples its output printed. */
+function outcomeOf(output: string) {
+	return {
 		output,
 		benchmarkPassed: true,
 		exitCode: 0,
@@ -228,9 +210,50 @@ test("repeated METRIC lines report a spread with the run, and a gain wider than 
 		durationSeconds: 1,
 		samples: parseMetricSamples(output),
 	};
-	const verdict = decideExperiment(outcome, session({ results: [run(60)] }), { description: "a wide gain" });
+}
+
+test("a noisy baseline does not set the floor for the whole segment", () => {
+	// The baseline was measured on a loaded machine (18.2ms spread); a later run's 1ms gain is kept, because no
+	// recent run spread and the baseline's own spread is not the floor.
+	const baseline: ReconstructedRun = {
+		...run(60),
+		asi: { spread: { min: 41.8, max: 60, samples: 3 } },
+	};
+	const verdict = decideExperiment(outcomeOf("METRIC total_ms=59"), session({ results: [baseline] }), {
+		description: "a 1ms gain",
+	});
 	assert.equal(verdict.status, "keep");
-	assert.deepEqual(verdict.asi?.spread, { min: 44, max: 50, samples: 3 });
+});
+
+test("the floor is the median spread of the segment's recent runs", () => {
+	const results: ReconstructedRun[] = [
+		{ ...run(60), run: 1, asi: { spread: { min: 41.8, max: 60, samples: 3 } } },
+		{ ...run(58, "discard"), run: 2, asi: { spread: { min: 54, max: 57, samples: 3 } } },
+		{ ...run(57, "discard"), run: 3, asi: { spread: { min: 53, max: 56, samples: 3 } } },
+	];
+	// Recent widths 3 and 3: median 3. A 1ms gain over the best 60 is inside it.
+	const verdict = decideExperiment(outcomeOf("METRIC total_ms=59"), session({ results }), {
+		description: "a 1ms gain",
+	});
+	assert.equal(verdict.status, "discard");
+	assert.match(verdict.discardReason ?? "", /within the noise of best 60/);
+	assert.match(verdict.discardReason ?? "", /floor 3ms from recent runs/);
+	// A 10ms gain clears the floor and is kept.
+	const kept = decideExperiment(outcomeOf("METRIC total_ms=50"), session({ results }), {
+		description: "a 10ms gain",
+	});
+	assert.equal(kept.status, "keep");
+});
+
+test("a metric printed more than once is the median of its samples, and its spread is kept with the run", () => {
+	const output = "METRIC total_ms=47.03\nMETRIC total_ms=50.67\nMETRIC total_ms=48.58";
+	assert.equal(parseExperimentMetrics(output, "total_ms").primary, 48.58, "the median, not the last sample");
+	assert.equal(parseExperimentMetrics("METRIC total_ms=12", "total_ms").primary, 12, "one sample is unchanged");
+	const verdict = decideExperiment(outcomeOf(output), session({ results: [run(60)] }), { description: "median" });
+	assert.equal(verdict.metric, 48.58);
+	assert.equal(verdict.status, "keep");
+	assert.deepEqual(verdict.asi?.spread, { min: 47.03, max: 50.67, samples: 3 });
+	assert.equal(verdict.asi?.metric_stat, "median of 3 samples");
 	assert.deepEqual(spreadOf([44, 47, 50]), { min: 44, max: 50, samples: 3 });
 	assert.equal(spreadOf([44]), undefined);
 });

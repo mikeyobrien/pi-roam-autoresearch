@@ -78,8 +78,12 @@ a tool call, and keep the dashboard for following and steering a run, not for se
 - A keep is a commit: the runner checks the repository and the git author identity before the benchmark runs, and a
   failed `git add`/`git commit` refuses the attempt instead of logging a keep. Never record a commit that did not
   happen.
-- The first attempt changes no code: it is the baseline. A gain inside the spread a benchmark's own repeated `METRIC`
-  lines show (or the baseline's recorded spread) is noise, not a keep. Reaching `maxIterations` pauses the session.
+- The first attempt changes no code: it is the baseline, and the baseline benchmark repeats until its primary metric
+  has three samples whose median is the baseline. A metric printed more than once is the median of its samples; a gain
+  inside that spread, or inside the median spread of the segment's recent runs (the baseline left out), is noise, not a
+  keep. Reaching `maxIterations` pauses the session.
+- One session thing holds one folder: `autoresearch_session_start` reuses only the thing working in the folder asked
+  for and makes a new one otherwise, so a session's log is never re-pointed.
 - Never `git clean`: a revert saves the attempt ref, resets and checks out, but deletes no untracked file.
 - `.auto/log.jsonl` is the single source of truth; the page reads the projection and never edits git or `.auto/`.
 

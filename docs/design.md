@@ -231,9 +231,12 @@ every request.
 
 **Truthful keeps, baseline, noise, limits (settled).** A keep is a commit: the runner checks the repository and the git
 author identity up front and refuses an attempt whose `git add`/`git commit` fails, so the log never claims a commit
-that did not happen. The plan makes the first attempt an unchanged measurement, the baseline. Repeated `METRIC` lines
-report their spread, kept with the run, and a single-metric gain inside it (or the baseline's spread) is discarded as
-noise. Reaching `maxIterations` pauses the session's mode, as upstream's loop stops itself.
+that did not happen. The plan makes the first attempt an unchanged measurement, the baseline, and the baseline
+benchmark repeats until its primary metric has three samples whose median is the baseline. A metric printed more than
+once is the median of its samples; its spread is kept with the run and the noise floor is that spread and the median
+of the segment's recent runs' spreads, the baseline left out. Reaching `maxIterations` pauses the session's mode, as
+upstream's loop stops itself. A session thing holds one folder: another folder gets its own thing, so no log is
+re-pointed.
 
 ## 8. Decisions to settle before coding the host adapter
 

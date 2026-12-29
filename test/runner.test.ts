@@ -222,10 +222,36 @@ it("a commit that fails is never logged as a keep", async () => {
 it("reports the spread its samples showed and pauses the loop at the limit", async () => {
 	writeScript("measure.sh", 'echo "METRIC total_ms=44"; echo "METRIC total_ms=47"; echo "METRIC total_ms=50"\n');
 	const result = await runExperiment(localMachine(), config({ maxIterations: 1 }), "on", { description: "noisy" });
-	assert.match(result.summary, /spread 44ms–50ms over 3 samples/);
+	assert.match(result.summary, /median of 3 samples, spread 44ms–50ms/);
 	assert.match(result.summary, /Maximum experiments reached \(1\): the loop is paused/);
 	assert.equal(result.mode, "paused");
 });
+it("repeats the baseline benchmark until it has three samples and takes their median", async () => {
+	// Each round measures a different value, as a noisy machine would: 45, 50, 55.
+	writeScript(
+		"measure.sh",
+		'n=$(cat .auto/count 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > .auto/count; echo "METRIC total_ms=$((40 + n * 5))"\n',
+	);
+	const result = await runExperiment(localMachine(), config(), "on", { description: "baseline" });
+	assert.equal(result.status, "keep");
+	assert.equal(result.metric, 50, "the median of the three rounds");
+	assert.equal(result.summary.includes("spread 45ms–55ms"), true);
+	assert.match(result.summary, /The baseline benchmark ran 3 times/);
+	const entry = JSON.parse(fs.readFileSync(path.join(repo, ".auto/log.jsonl"), "utf8").trim()) as {
+		asi?: Record<string, unknown>;
+	};
+	assert.equal(entry.asi?.baseline_repeats, 3);
+	assert.deepEqual(entry.asi?.spread, { min: 45, max: 55, samples: 3 });
+});
+
+it("does not repeat a baseline whose benchmark already printed three samples", async () => {
+	writeScript("measure.sh", 'echo "METRIC total_ms=44"; echo "METRIC total_ms=47"; echo "METRIC total_ms=50"\n');
+	const result = await runExperiment(localMachine(), config(), "on", { description: "baseline" });
+	assert.equal(result.metric, 47, "the median of the three samples");
+	assert.equal(fs.existsSync(path.join(repo, ".auto/count")), false);
+	assert.equal(result.summary.includes("The baseline benchmark ran"), false);
+});
+
 it("keeps the full output on disk and only the tail in the answer", async () => {
 	writeScript("measure.sh", "for i in $(seq 1 30); do echo line-$i; done\necho 'METRIC total_ms=10'\n");
 	const result = await runExperiment(localMachine(), config(), "on", { description: "noisy" });

@@ -78,8 +78,9 @@ const OPEN = agentTool(Workspace.name, "open");
 const INSTRUCTIONS = [
 	"AutoResearch runs one measured benchmark attempt at a time against a folder on This device.",
 	"A person asks you to start AutoResearch: nothing is set up by hand, and you never ask them to make a thing or pick a folder.",
-	"Call autoresearch_session_start first: it makes this session's AutoResearch session thing (or reuses the one it already has),",
-	"points it at the session's own folder unless you pass folder, sets the primary metric, the objectives and the limits, and turns the loop on.",
+	"Call autoresearch_session_start first: it makes this session's AutoResearch session thing for the folder (or reuses the one",
+	"that already works in that folder; another folder gets its own thing), points it at the session's own folder unless you pass",
+	"folder, sets the primary metric, the objectives and the limits, and turns the loop on.",
 	`Then show that thing to the person with ${OPEN}, and tell them what it is measuring and where.`,
 	"Before the first experiment, call autoresearch_plan: it writes the session's plan (.auto/prompt.md: objective, metrics,",
 	"how to run, files in scope, off limits, constraints, and the secondary metrics you name) and, when you give them, the",
@@ -87,12 +88,14 @@ const INSTRUCTIONS = [
 	"are unless you pass replace. Read the plan at the start of every session and after compaction: it is put in your",
 	"context from .auto/prompt.md.",
 	"Take the baseline before changing anything: the first attempt must change no code, so its measurement is the baseline",
-	"every later attempt is measured against. Then change one thing per attempt.",
+	"every later attempt is measured against. The baseline benchmark runs again until it has several samples (3) and its",
+	"value is the median of them, so one slow round on a loaded machine cannot poison it. Then change one thing per attempt.",
 	"Then call autoresearch_experiment once per attempt with what it changes and its hypothesis. The benchmark is .auto/measure.sh,",
 	"whose output must contain a METRIC line for each required metric; .auto/checks.sh, when present, runs after a passing benchmark.",
 	"A keep is committed to git; a non-keep is saved under refs/autoresearch/attempts/<run> and the code is put back on the last kept commit.",
-	"A benchmark that prints the same METRIC more than once reports the spread of its own samples; the answer names it, and a",
-	"gain inside that spread is discarded as noise. Reaching maxIterations pauses the loop until you start a new segment.",
+	"A benchmark that prints the same METRIC more than once reports the median of its samples as the value and the spread",
+	"beside it; a gain inside that spread, or inside the median spread of the segment's recent runs, is discarded as noise.",
+	"Reaching maxIterations pauses the loop until you start a new segment.",
 	"autoresearch_status reads the session's settings, its mode and its read-only projection of .auto/log.jsonl.",
 	"Do not overfit to the benchmark: prefer general improvements, and record what you learn in the hypothesis and asi.",
 ].join(" ");
@@ -101,16 +104,32 @@ const INSTRUCTIONS = [
  * The AutoResearch session thing already in effect in this session, or `undefined` when it has none: the last row of
  * the session's things list of this kind that is not hidden there. One look, then let go.
  */
-async function sessionInEffect(
+async function sessionsInEffect(
 	here: Reference<typeof Workspace>,
 	ctx: Ctx<PiRoamPrincipal>,
-): Promise<SessionThingId | undefined> {
+): Promise<SessionThingId[]> {
 	const at = here.info.value.workspace;
 	const things = await ctx.get(ThingsList, { workspace: at, kind: AutoResearchSessionKind.name, from: "" });
 	const listed = await things.list.watch(ctx);
-	const nearest = listed.value.rows.findLast((row) => !row.hidden);
+	const ids = listed.value.rows.filter((row) => !row.hidden).map((row) => row.thing as SessionThingId);
 	await listed.stop();
-	return nearest?.thing as SessionThingId | undefined;
+	return ids;
+}
+
+/**
+ * The session thing of this session that works in `folder`, or `undefined` when it has none: a session thing holds one
+ * folder, and a different folder gets one of its own, so a session's log is never re-pointed out from under it.
+ */
+async function sessionForFolder(
+	here: Reference<typeof Workspace>,
+	folder: string,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<SessionThingId | undefined> {
+	for (const id of await sessionsInEffect(here, ctx)) {
+		const read = await getThingWith(AutoResearchSessionKind, id, "read", ctx);
+		if (plain<SessionConfig>(read.config.value).workDir === folder) return id;
+	}
+	return undefined;
 }
 
 export default defineFacet((host) => {
@@ -209,8 +228,9 @@ export default defineFacet((host) => {
 						name: "autoresearch_session_start",
 						description:
 							"Starts AutoResearch in this session, with nothing set up by hand: it makes this session's AutoResearch " +
-							"session thing (or reuses the one it already has), points it at the session's own folder unless folder " +
-							"names another on This device, sets the metric, objectives and limits, and turns the loop on. Answers the " +
+							"session thing for that folder (reusing the one that already works in it, making one for another folder), " +
+							"points it at the session's own folder unless folder names another on This device, sets the metric, " +
+							"objectives and limits, and turns the loop on. Answers the " +
 							"session thing, the folder, the settings, the mode and the projection. Show it to the person with " +
 							`${OPEN}. ` +
 							MAKER_NOTE,
@@ -231,8 +251,10 @@ export default defineFacet((host) => {
 									const holding = held.value;
 									if (holding === undefined || holding === null)
 										throw new Error("the session's things are not ready");
+									// Reuse only the session thing that works in this folder; another folder gets its own,
+									// so a session's log is never re-pointed at a folder it did not measure.
 									const session =
-										(await sessionInEffect(holding.here, ctx)) ??
+										(await sessionForFolder(holding.here, folder, ctx)) ??
 										(await makeAsAgents(
 											holding.here,
 											undefined,
@@ -420,10 +442,23 @@ export default defineFacet((host) => {
 						const folder = await chord(async (ctx) => {
 							const holding = held.value;
 							if (holding === undefined || holding === null) return undefined;
-							const session = await sessionInEffect(holding.here, ctx);
-							if (session === undefined) return undefined;
-							const read = await getThingWith(AutoResearchSessionKind, session, "read", ctx);
-							return plain<SessionConfig>(read.config.value).workDir;
+							const ids = await sessionsInEffect(holding.here, ctx);
+							if (ids.length === 0) return undefined;
+							// The session thing of the folder this request works in, else the newest one this session has.
+							const open = harness.value;
+							const where =
+								open === undefined
+									? undefined
+									: await open.location(conversationKey(input.conversationId), context);
+							let newest: string | undefined;
+							for (const id of ids) {
+								const read = await getThingWith(AutoResearchSessionKind, id, "read", ctx);
+								const workDir = plain<SessionConfig>(read.config.value).workDir;
+								if (workDir === undefined) continue;
+								newest = workDir;
+								if (where !== undefined && where.folder === workDir) return workDir;
+							}
+							return newest;
 						}, context);
 						if (folder === undefined || input.env === undefined) return undefined;
 						const read = await input.env.readTextFile(`${folder}/${PROMPT_FILE}`, context);

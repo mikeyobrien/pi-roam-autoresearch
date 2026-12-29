@@ -10,9 +10,10 @@ needed and nothing is read from `~/.pi/agent`.
 ## What it does
 
 - **`autoresearch_session_start`** — starts the whole thing from one agent call: it makes this session's
-  **AutoResearch session** thing (or reuses the one the session already has), points it at the folder the session
-  works in — or at `folder` when the agent names another on This device — sets the metric and limits, and turns the
-  loop on. Nothing is set up by hand: a person asks the agent to start AutoResearch, and the agent does the rest.
+  **AutoResearch session** thing for the folder (reusing the one that already works in that folder; another folder
+  gets a thing of its own), points it at the folder the session works in — or at `folder` when the agent names
+  another on This device — sets the metric and limits, and turns the loop on. Nothing is set up by hand: a person asks
+  the agent to start AutoResearch, and the agent does the rest.
 - **`autoresearch_plan`** — writes the session's durable plan, `.auto/prompt.md`, from what the agent knows and the
   session's settings: objective, metrics, the secondary metrics it names, how to run, files in scope, off limits,
   constraints, what's been tried. It says the first attempt must change nothing, so its measurement is the baseline.
@@ -99,11 +100,17 @@ attempt, which is never committed.
 - **A keep is a commit.** Git is checked before the benchmark runs: no repository, or no `user.name`/`user.email`
   to author the commit, is refused with what to set and nothing is run or logged. A `git add` or `git commit` that
   fails refuses the attempt too, so a keep is never logged with a commit that did not happen.
-- **The baseline is the first attempt.** The plan and the tool instructions say so: the first run changes no code, so
-  later deltas are measured against the code as it was.
-- **Noise is measured.** A benchmark that prints the same `METRIC` more than once reports the spread of its samples
-  (min–max, and how many). A gain inside that spread, or inside the baseline's recorded spread, is discarded as noise
-  instead of kept.
+- **The baseline is the first attempt, and it is measured more than once.** The plan and the tool instructions say the
+  first run changes no code, so later deltas are measured against the code as it was; and the baseline benchmark is
+  run again until the primary metric has three samples, whose median is the baseline. A benchmark that already prints
+  its own repeats needs one round.
+- **Noise is measured, and a noisy baseline cannot set the floor for good.** A metric printed more than once is the
+  median of its samples (the last value no longer decides), its spread (min–max, samples) is kept with the run and
+  named in the answer, and a single-metric gain inside that spread or inside the median spread of the segment's
+  recent runs is discarded as noise. The baseline's own spread is left out of that estimate.
+- **One folder per session thing.** A session thing holds the folder it measured: `autoresearch_session_start` reuses
+  only the thing that works in the folder asked for, and makes a new one for another folder, so no session's log is
+  re-pointed at a folder it did not measure.
 - **The loop stops itself.** When a segment reaches `maxIterations`, the run answers the limit and the session's mode
   turns to `paused`; the next attempt is refused until the agent starts a new segment with
   `autoresearch_experiment_set`.

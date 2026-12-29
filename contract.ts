@@ -231,14 +231,14 @@ export const SessionView = autoresearchPlugin.view("dashboard");
  * settings, the mode and the read-only projection; Control pauses, resumes, clears and re-reads the log; Edit sets the
  * metric, objectives and limits. The benchmark itself runs through the session's agent tools. The session's agent
  * makes one in its own session with `autoresearch_session_start`, pointed at the session's folder, so a person never
- * makes the thing or picks the folder by hand.
+ * makes the thing or picks the folder by hand. A session thing holds one folder: another folder gets another thing.
  */
 export const AutoResearchSessionKind = autoresearchPlugin.thing("session", {
 	version: 1,
 	// People and their agents both make one: the agent starts AutoResearch in its session itself, so a person never has
-	// to make the thing or point it at a folder.
+	// to make the thing or point it at a folder. One thing holds one folder, so a session has one per folder it works
+	// in (not `override`: a second folder gets its own thing, and the first one's log is left as it was).
 	make: { atLeast: editor },
-	override: true,
 	input: SessionConfigChange,
 	state: {
 		config: SessionConfig,
