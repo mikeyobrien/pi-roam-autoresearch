@@ -8,7 +8,6 @@
 
 import {
 	firstComparableBaseline,
-	firstSuccessfulRun,
 	type ReconstructedJsonlState,
 	type ReconstructedMetricDef,
 	type ReconstructedRun,
@@ -110,34 +109,40 @@ function deltaPercent(val: number, base: number): number | null {
 }
 
 /** The projection of an already reconstructed log: one parse, many consumers. */
-export function projectState(st: ReconstructedJsonlState): AutoresearchView {
-	const cur = st.results.filter((r) => r.segment === st.currentSegment);
-
+/**
+ * The projection of an already reconstructed log: one parse, many consumers. `learnings` is the one field only the
+ * dashboard's log view reads, so a caller that never reads it can leave it out and skip the per-run scan.
+ */
+export function projectState(st: ReconstructedJsonlState, options: { learnings?: boolean } = {}): AutoresearchView {
+	const segment = st.currentSegment;
 	const counts = {
-		total: cur.length,
+		total: 0,
 		keep: 0,
 		discard: 0,
 		crash: 0,
 		checks_failed: 0,
 	};
-	for (const r of cur) counts[r.status]++;
-
-	const baseRun = firstSuccessfulRun(cur, st.currentSegment);
-	const baseline = baseRun ? { run: baseRun.run, metric: baseRun.metric, metrics: { ...baseRun.metrics } } : null;
-
-	const firstBaseRun = firstComparableBaseline(st.results, st.metricName, st.metricUnit, st.bestDirection);
-	const firstBaseline = firstBaseRun
-		? { run: firstBaseRun.run, segment: firstBaseRun.segment, metric: firstBaseRun.metric }
-		: null;
-
+	let baseRun: ReconstructedRun | undefined;
 	let bestRun: ReconstructedRun | null = null;
-	for (const r of cur) {
+	// One pass for the counts, the baseline and the best run of the segment, instead of one per question.
+	for (const r of st.results) {
+		if (r.segment !== segment) continue;
+		counts.total++;
+		counts[r.status]++;
+		if (baseRun === undefined && !r.ignored && r.status === "keep" && Number.isFinite(r.metric)) baseRun = r;
 		if (r.status === "keep" && Number.isFinite(r.metric) && r.metric > 0) {
 			if (!bestRun || isBetterMetric(r.metric, bestRun.metric, st.bestDirection)) {
 				bestRun = r;
 			}
 		}
 	}
+
+	const baseline = baseRun ? { run: baseRun.run, metric: baseRun.metric, metrics: { ...baseRun.metrics } } : null;
+
+	const firstBaseRun = firstComparableBaseline(st.results, st.metricName, st.metricUnit, st.bestDirection);
+	const firstBaseline = firstBaseRun
+		? { run: firstBaseRun.run, segment: firstBaseRun.segment, metric: firstBaseRun.metric }
+		: null;
 
 	const best = bestRun
 		? {
@@ -170,22 +175,25 @@ export function projectState(st: ReconstructedJsonlState): AutoresearchView {
 	});
 
 	const learnings: LearningView[] = [];
-	for (const r of cur) {
-		const hyp = typeof r.asi?.hypothesis === "string" ? r.asi.hypothesis : undefined;
-		const learn =
-			typeof r.asi?.learning === "string"
-				? r.asi.learning
-				: typeof r.asi?.prev_learning === "string"
-					? r.asi.prev_learning
-					: undefined;
-		if (hyp || learn || r.status === "keep") {
-			learnings.push({
-				run: r.run,
-				status: r.status,
-				description: r.description,
-				...(hyp ? { hypothesis: hyp } : {}),
-				...(learn ? { learning: learn } : {}),
-			});
+	if (options.learnings !== false) {
+		for (const r of st.results) {
+			if (r.segment !== segment) continue;
+			const hyp = typeof r.asi?.hypothesis === "string" ? r.asi.hypothesis : undefined;
+			const learn =
+				typeof r.asi?.learning === "string"
+					? r.asi.learning
+					: typeof r.asi?.prev_learning === "string"
+						? r.asi.prev_learning
+						: undefined;
+			if (hyp || learn || r.status === "keep") {
+				learnings.push({
+					run: r.run,
+					status: r.status,
+					description: r.description,
+					...(hyp ? { hypothesis: hyp } : {}),
+					...(learn ? { learning: learn } : {}),
+				});
+			}
 		}
 	}
 

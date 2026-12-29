@@ -127,7 +127,7 @@ export function readProjection(config: SessionConfig, now: number = Date.now()):
 	}
 
 	const state = reconstructJsonlState(text);
-	const view = projectState(state);
+	const view = projectState(state, { learnings: false });
 	const runs: RunRow[] = view.runs.slice(-RUNS_SHOWN).map((run) =>
 		present({
 			run: run.run,

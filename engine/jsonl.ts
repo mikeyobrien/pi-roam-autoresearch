@@ -122,8 +122,19 @@ function inferMetricUnit(name: string): string {
 function metricMapFrom(value: unknown): Record<string, number> {
 	if (!isObjectRecord(value)) return {};
 
+	// The parsed entry is thrown away, so a map whose values are all numbers can be kept as it is.
+	let allNumbers = true;
+	for (const name in value) {
+		if (typeof value[name] !== "number") {
+			allNumbers = false;
+			break;
+		}
+	}
+	if (allNumbers) return value as Record<string, number>;
+
 	const metrics: Record<string, number> = {};
-	for (const [name, metric] of Object.entries(value)) {
+	for (const name in value) {
+		const metric = value[name];
 		if (typeof metric === "number") metrics[name] = metric;
 	}
 	return metrics;
@@ -216,9 +227,10 @@ function updateConfig(state: ReconstructedJsonlState, entry: AutoresearchConfigE
 	}
 }
 
-function nextSegment(state: ReconstructedJsonlState, segment: number): number {
+function nextSegment(state: ReconstructedJsonlState, segment: number, known: Set<string>): number {
 	if (state.results.length === 0) return segment;
 	state.secondaryMetrics = [];
+	known.clear();
 	return segment + 1;
 }
 
@@ -238,9 +250,14 @@ function runFrom(entry: AutoresearchRunEntry, segment: number): ReconstructedRun
 	};
 }
 
-function registerSecondaryMetrics(state: ReconstructedJsonlState, metrics: Record<string, number>): void {
-	for (const name of Object.keys(metrics)) {
-		if (state.secondaryMetrics.find((metric) => metric.name === name)) continue;
+function registerSecondaryMetrics(
+	state: ReconstructedJsonlState,
+	metrics: Record<string, number>,
+	known: Set<string>,
+): void {
+	for (const name in metrics) {
+		if (known.has(name)) continue;
+		known.add(name);
 		state.secondaryMetrics.push({ name, unit: inferMetricUnit(name) });
 	}
 }
@@ -280,9 +297,17 @@ export function extractAutoresearchSessionName(jsonlContent: string): string {
 
 export function reconstructJsonlState(jsonlContent: string): ReconstructedJsonlState {
 	const state = reconstructedState();
+	const knownSecondary = new Set<string>();
 	let segment = 0;
 
-	for (const line of nonEmptyLines(jsonlContent)) {
+	// The same walk as nonEmptyLines, inlined: no generator frame per line of a 50,000-line log.
+	let start = 0;
+	while (start < jsonlContent.length) {
+		let end = jsonlContent.indexOf("\n", start);
+		if (end === -1) end = jsonlContent.length;
+		const line = jsonlContent.slice(start, end);
+		start = end + 1;
+		if (line.length === 0) continue;
 		const entry = parseJsonlEntry(line);
 		if (!entry) continue;
 
@@ -290,7 +315,7 @@ export function reconstructJsonlState(jsonlContent: string): ReconstructedJsonlS
 			const shouldReset = entry.resetBaseline !== false;
 			updateConfig(state, entry);
 			if (shouldReset) {
-				segment = nextSegment(state, segment);
+				segment = nextSegment(state, segment, knownSecondary);
 				state.currentSegment = segment;
 			}
 			continue;
@@ -319,7 +344,7 @@ export function reconstructJsonlState(jsonlContent: string): ReconstructedJsonlS
 		run.metricUnit = state.metricUnit;
 		run.direction = state.bestDirection;
 		state.results.push(run);
-		registerSecondaryMetrics(state, run.metrics);
+		registerSecondaryMetrics(state, run.metrics, knownSecondary);
 	}
 
 	return state;
