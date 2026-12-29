@@ -7,7 +7,8 @@ matches `plugin()` in `plugin.ts`.
 ## Layout
 
 - `plugin.ts`, `plugin.json` — the manifest and the plugin entry.
-- `contract.ts` — the public contract: the `mobrienv.autoresearch.session` thing and its view.
+- `contract.ts` — the public contract: the `mobrienv.autoresearch.session` thing, its view, and the tool inputs and
+  answers, `autoresearch_session_start`'s included.
 - `server.ts`, `worker.ts`, `runner.ts`, `session-view.ts`, `web.tsx`, `messages.ts` — the server facet, the worker
   tools, the attempt runner, the page view and their messages.
 - `engine/` — the vendored upstream modules with their MIT notice (`engine/NOTICE.md`, `engine/LICENSE`). Keep the
@@ -39,6 +40,11 @@ npm run test:page  # node --test over test/*.test.tsx, in a real browser
 Page tests need Chrome or Chromium; set `CHROMIUM_BIN` when automatic browser discovery fails. `npm run check` calls
 `pi-roam plugin check .`, so put `~/.local/bin` on `PATH`.
 
+`test/start` builds the plugin from a temporary copy of the source: Chord's build copies the app's own
+`@earendil-works/pi-roam` files for a worker facet's `/v1/worker/harness` imports, and reads that package from the
+plugin's `node_modules`, where `npm install` puts a published build inside this repository; Chord refuses it as
+"outside the plugin's root". Copying the plugin out first makes the build see it as a running Pi does.
+
 ## Install and apply
 
 Pi Roam watches a folder source; edits are pending until **Apply** on the Plugins page or `pi-roam apply`.
@@ -50,6 +56,15 @@ Dependency changes need a fresh `npm install --ignore-scripts` first.
 ```
 
 An install or apply in a running Pi is a deliberate step: do it only when the person has said so.
+
+## Agent-driven setup
+
+A person asks the agent to start AutoResearch; they never make the session thing, pick a folder or fill in a form.
+`autoresearch_session_start` does all of it: it makes the thing in the agent's own session (or reuses the one there),
+takes the folder the session works in unless the agent names another with `folder`, and turns the loop on. The kind's
+`make` is open to agents (`make: { atLeast: editor }`), which it must stay for that to work. Keep any new step a
+person would otherwise do available as a tool call, and keep the dashboard for following and steering a run, not for
+setting one up.
 
 ## Scope and safety
 

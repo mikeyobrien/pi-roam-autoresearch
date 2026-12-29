@@ -9,6 +9,10 @@ needed and nothing is read from `~/.pi/agent`.
 
 ## What it does
 
+- **`autoresearch_session_start`** — starts the whole thing from one agent call: it makes this session's
+  **AutoResearch session** thing (or reuses the one the session already has), points it at the folder the session
+  works in — or at `folder` when the agent names another on This device — sets the metric and limits, and turns the
+  loop on. Nothing is set up by hand: a person asks the agent to start AutoResearch, and the agent does the rest.
 - **`autoresearch_experiment_set`** — sets the session's primary metric, its unit and direction, two or more objectives
   (weighted geo-mean knee, or the full Pareto frontier), the regression floor, the experiment limit and the time goal,
   and turns the loop on. The settings are appended to `.auto/log.jsonl` as a `config` entry, so the log says which
@@ -47,11 +51,16 @@ Install the folder source in a running Pi and roll it out (a deliberate step, no
 
 Once it is applied, a session works like this:
 
-1. A person makes an **AutoResearch session** thing (Settings → + New) and gives it the folder that holds `.auto/` and
-   the git repository.
-2. The agent calls `autoresearch_experiment_set` with the metric and objectives, then `autoresearch_experiment` once per
-   attempt, and `autoresearch_status` to read where it stands.
+1. A person asks the agent to start AutoResearch, saying what to optimize. They make no thing and pick no folder.
+2. The agent calls `autoresearch_session_start` with the metric and objectives: that makes this session's AutoResearch
+   session thing, pointed at the folder the session works in (or at the `folder` the agent names instead), and turns
+   the loop on. It shows the thing to the person with `open`, then calls `autoresearch_experiment` once per attempt and
+   `autoresearch_status` to read where it stands. Calling start again reuses the session it made.
 3. The person follows the run from the session's dashboard and pauses, resumes or clears the loop.
+
+**Agent-driven setup.** Whenever the agent can do a step through its tools, the plugin makes it the agent's to do: no
+person has to make the thing, choose a folder or fill in a form. The dashboard is for following and steering a run the
+agent started, not for setting one up.
 
 `.auto/` keeps upstream's layout: `prompt.md`, `measure.sh`, `checks.sh`, `log.jsonl`, `config.json`, `hooks/`. The
 plugin adds `.auto/logs/run-<n>.log`, the complete output of each attempt, which is never committed.
@@ -65,7 +74,8 @@ plugin adds `.auto/logs/run-<n>.log`, the complete output of each attempt, which
   attempt ref and resets and checks out the code tree, but never deletes an untracked file. Pass `clean: true` to
   `restoreLastKeptCode` to get upstream's behaviour back.
 - **Nothing runs on load.** No installation, upgrade, background loop, remote service or telemetry. An experiment runs
-  only when the agent calls the tool, and only inside the folder the person set on the session thing.
+  only when the agent calls the tool, and only inside the folder the session thing holds: the folder the session works
+  in, or the one the agent named at the start.
 - **Benchmark output is untrusted data.** `METRIC` names are bounded and prototype keys are refused; values must be
   finite; a missing or zero required metric is reported as a format problem without logging or touching git.
 - **Bounded answers.** Full output stays in `.auto/logs/`; the model and the page get the last 10 lines or 4 KB.
@@ -77,6 +87,7 @@ plugin adds `.auto/logs/run-<n>.log`, the complete output of each attempt, which
 |---|---|
 | A terminal-Pi extension (`ExtensionAPI`, TUI widget, `pi.exec`, `pi.appendEntry`) | Pi Roam facets: a session thing and its server, worker tools, and a page view |
 | `/autoresearch …` terminal commands and keybindings | The session's dashboard actions (pause, resume, refresh, clear) and the agent tools; no `/autoresearch` command and no terminal shortcuts |
+| `/autoresearch create` writes `.auto/` into the working directory of the terminal Pi | `autoresearch_session_start` makes the session thing, points it at the session's folder (or the `folder` the agent names) and turns the loop on: the agent starts everything, and a person sets nothing up |
 | Session-tree entries with `/tree`, `/fork`, `/resume` rewinds | The log is the single source of truth (`.auto/log.jsonl`); there is no session-tree rewind |
 | The experiment loop continues itself until a limit | The agent runs each attempt itself; the limit (`maxIterations`) and pause/resume still stop it |
 | Compaction cadence and pause-on-manual-compaction | Not ported: no automatic compaction of the conversation and no summary injection |
@@ -104,7 +115,13 @@ one it does not find by itself).
 
 Tests: the ported engine tests (`test/pareto`, `projection`, `timing`, `tips`, `paths`, `loop`, `jsonl`), the verdict and
 `METRIC` contract (`test/verdict`), an end-to-end attempt in a disposable git repository (`test/runner`), the session
-server over real logs (`test/server`, `test/session-view`), and the dashboard page (`test/dashboard`).
+server over real logs (`test/server`, `test/session-view`), the agent's own start of a session with its folder
+(`test/start`), and the dashboard page (`test/dashboard`).
+
+`test/start` builds the plugin from a temporary copy of its source. Chord's build takes `@earendil-works/pi-roam` from
+the plugin's own `node_modules` to copy the built-in contracts the worker facet imports
+(`@earendil-works/pi-roam/v1/worker/harness`), and refuses a published build that sits inside the plugin's own
+repository; a copy puts it outside, as it is in a running Pi, where the app's own package is used.
 
 ## Design
 

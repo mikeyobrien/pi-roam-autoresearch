@@ -229,11 +229,15 @@ export const SessionView = autoresearchPlugin.view("dashboard");
 /**
  * One AutoResearch session: a folder on This device, its `.auto/` files and its git repository. Run gives the
  * settings, the mode and the read-only projection; Control pauses, resumes, clears and re-reads the log; Edit sets the
- * metric, objectives and limits. The benchmark itself runs through the session's agent tools.
+ * metric, objectives and limits. The benchmark itself runs through the session's agent tools. The session's agent
+ * makes one in its own session with `autoresearch_session_start`, pointed at the session's folder, so a person never
+ * makes the thing or picks the folder by hand.
  */
 export const AutoResearchSessionKind = autoresearchPlugin.thing("session", {
 	version: 1,
-	make: { atLeast: editor, for: "people" },
+	// People and their agents both make one: the agent starts AutoResearch in its session itself, so a person never has
+	// to make the thing or point it at a folder.
+	make: { atLeast: editor },
 	override: true,
 	input: SessionConfigChange,
 	state: {
@@ -283,6 +287,59 @@ export const SessionThingId = str<SessionThingId>();
 
 /** Which session a tool call is about. */
 export const SessionParameter = obj({ session: SessionThingId });
+
+/** What `autoresearch_session_start` takes: the metric, objectives and limits, and an optional folder. */
+export const SessionStartInput = obj({
+	/** What this session is optimizing, in a sentence. */
+	name: described(str({ min: 1, max: 120 }), "The session's name: what is being optimized."),
+	metricName: described(MetricName, "The primary metric's name, as the benchmark's METRIC line prints it."),
+	metricUnit: opt(described(MetricUnit, "The primary metric's unit, such as ms or MB/s.")),
+	direction: opt(described(Direction, "Whether a lower or a higher value of the primary metric is better.")),
+	objectives: opt(
+		described(
+			arr(Objective, { max: 8 }),
+			"Two or more objectives to combine; one objective, or none, is single-metric mode.",
+		),
+	),
+	selectionStrategy: opt(described(Strategy, "geomean (weighted knee, default) or pareto (full frontier).")),
+	maxRegressionPercent: opt(described(num({ min: 0, max: 1000 }), "Largest regression (%) any objective may take.")),
+	maxIterations: opt(described(int({ min: 1, max: 100000 }), "Experiments in this segment before the loop stops.")),
+	experimentTimeGoalSeconds: opt(
+		described(int({ min: 1, max: 86400 }), "Expected benchmark time, for slow-run tips."),
+	),
+	folder: opt(
+		described(WorkDir, "The folder to work in, on This device; left out, the session's own folder is used."),
+	),
+});
+export type SessionStartInput = {
+	name: string;
+	metricName: string;
+	metricUnit?: string;
+	direction?: Direction;
+	objectives?: Objective[];
+	selectionStrategy?: Strategy;
+	maxRegressionPercent?: number;
+	maxIterations?: number;
+	experimentTimeGoalSeconds?: number;
+	folder?: string;
+};
+
+/** What `autoresearch_session_start` answers: the session it started, where, and how it stands; or why not. */
+export const SessionStartAnswer = union([
+	obj({
+		/** The AutoResearch session thing this session now has: pass it to the other AutoResearch tools. */
+		session: SessionThingId,
+		/** The folder the session works in. */
+		folder: str({ min: 1, max: 4096 }),
+		config: SessionConfig,
+		mode: Mode,
+		projection: Projection,
+	}),
+	obj({ error: str({ min: 1, max: 2000 }) }),
+]);
+export type SessionStartAnswer =
+	| { session: SessionThingId; folder: string; config: SessionConfig; mode: Mode; projection: Projection }
+	| { error: string };
 
 /** What `autoresearch_experiment_set` takes: the session's metric, objectives and limits. */
 export const ExperimentSetInput = obj({

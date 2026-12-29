@@ -9,9 +9,16 @@
 
 Implemented: the vendored pure engine (`engine/`), the `METRIC` contract, the marginal confidence score and the
 keep/discard/crash/checks_failed verdict, the `mobrienv.autoresearch.session` thing with its server facet and
-read-only projection, the three agent tools (`autoresearch_experiment_set`, `autoresearch_experiment`,
-`autoresearch_status`), and the session dashboard with pause, resume, refresh and clear. Tests cover the ported engine,
-the verdict, an end-to-end attempt in a disposable git repository, the server over real logs, and the page.
+read-only projection, the four agent tools (`autoresearch_session_start`, `autoresearch_experiment_set`,
+`autoresearch_experiment`, `autoresearch_status`), and the session dashboard with pause, resume, refresh and clear.
+Tests cover the ported engine, the verdict, an end-to-end attempt in a disposable git repository, the server over real
+logs, the agent's own start of a session, and the page.
+
+**Agent-driven setup (settled).** The person only asks the agent to start AutoResearch: the agent makes the session
+thing in its own session, points it at the folder the session works in (or one it names on This device), sets the
+metric and limits, and turns the loop on, in one call (`autoresearch_session_start`). A step a person would do by hand
+that the agent can do through its tools is the agent's to do; the setup sheet in §6 is therefore not a person's form,
+and the dashboard is for following and steering a run.
 
 Still open, as documented in `../README.md` ("How it differs from upstream pi-autoresearch"): the session-tree rewind
 mapping (`/tree`, `/fork`, `/resume`), compaction cadence and pause-on-manual-compaction, the before/after hooks, the
@@ -207,6 +214,9 @@ The dashboard uses the same live projection as the compact overlay, so the two n
 5. **Page UI:** implement the composer control, compact overlay, full dashboard, configuration view, and optional export using Roam extension points.
 6. **Validation:** port upstream unit tests; add Roam worker/component tests; run an opt-in end-to-end test in a disposable git repository; record explicit host-parity exceptions.
 7. **Apply:** install this repository's folder source only after the design, parity tests, and safety review are approved.
+
+The bootstrap the port settled on: the session thing's `make` is open to agents, and `autoresearch_session_start` makes
+or reuses it with the session's own folder, so no person makes the thing or picks a folder.
 
 ## 8. Decisions to settle before coding the host adapter
 

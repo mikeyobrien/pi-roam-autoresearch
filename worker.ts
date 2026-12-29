@@ -1,7 +1,17 @@
 // The session worker's AutoResearch tools: configure the metric, run one measured attempt, and read the state. The
 // benchmark and git run on This device through Pi Roam's environment for the session's folder; nothing is installed,
 // applied, or started in the background.
-import { type Context, contribute, defineFacet } from "@earendil-works/pi-roam/v1";
+import {
+	agentTool,
+	type Context,
+	type Ctx,
+	contribute,
+	defineFacet,
+	type PiRoamPrincipal,
+	type Reference,
+	ThingsList,
+	Workspace,
+} from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord, defineExtension } from "@earendil-works/pi-roam/v1/worker";
@@ -11,6 +21,8 @@ import {
 	getThingWith,
 	HarnessPlugins,
 	HeldThings,
+	MAKER_NOTE,
+	makeAsAgents,
 	SessionHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
@@ -21,6 +33,9 @@ import {
 	type SessionConfig,
 	type SessionConfigChange,
 	SessionParameter,
+	SessionStartAnswer as SessionStartAnswerSchema,
+	SessionStartInput,
+	type SessionThingId,
 	StatusAnswer,
 } from "./contract.ts";
 import { autoresearchPlugin } from "./plugin.ts";
@@ -36,8 +51,8 @@ function plain<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
 }
 
-/** The settings change of an `autoresearch_experiment_set` call, without the session it names. */
-function changeOf(input: ExperimentSetInput): SessionConfigChange {
+/** The settings change of a start or a set call, without the session it names and without any folder. */
+function changeOf(input: Omit<ExperimentSetInput, "session"> | SessionStartInput): SessionConfigChange {
 	return {
 		name: input.name,
 		metricName: input.metricName,
@@ -52,11 +67,17 @@ function changeOf(input: ExperimentSetInput): SessionConfigChange {
 }
 
 const SESSION_PARAMETER =
-	"an AutoResearch session thing (its id comes from the thing list, or from the person who made it)";
+	"an AutoResearch session thing (its id comes from autoresearch_session_start, from the thing list, or from the person who made it)";
+
+/** The things tool that shows a thing to the person, which start's answer names. */
+const OPEN = agentTool(Workspace.name, "open");
 
 const INSTRUCTIONS = [
 	"AutoResearch runs one measured benchmark attempt at a time against a folder on This device.",
-	"Call autoresearch_experiment_set first: it sets the primary metric, the objectives and the limits, and turns the loop on.",
+	"A person asks you to start AutoResearch: nothing is set up by hand, and you never ask them to make a thing or pick a folder.",
+	"Call autoresearch_session_start first: it makes this session's AutoResearch session thing (or reuses the one it already has),",
+	"points it at the session's own folder unless you pass folder, sets the primary metric, the objectives and the limits, and turns the loop on.",
+	`Then show that thing to the person with ${OPEN}, and tell them what it is measuring and where.`,
 	"Then call autoresearch_experiment once per attempt with what it changes and its hypothesis. The benchmark is .auto/measure.sh,",
 	"whose output must contain a METRIC line for each required metric; .auto/checks.sh, when present, runs after a passing benchmark.",
 	"A keep is committed to git; a non-keep is saved under refs/autoresearch/attempts/<run> and the code is put back on the last kept commit.",
@@ -64,10 +85,37 @@ const INSTRUCTIONS = [
 	"Do not overfit to the benchmark: prefer general improvements, and record what you learn in the hypothesis and asi.",
 ].join(" ");
 
+/**
+ * The AutoResearch session thing already in effect in this session, or `undefined` when it has none: the last row of
+ * the session's things list of this kind that is not hidden there. One look, then let go.
+ */
+async function sessionInEffect(
+	here: Reference<typeof Workspace>,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<SessionThingId | undefined> {
+	const at = here.info.value.workspace;
+	const things = await ctx.get(ThingsList, { workspace: at, kind: AutoResearchSessionKind.name, from: "" });
+	const listed = await things.list.watch(ctx);
+	const nearest = listed.value.rows.findLast((row) => !row.hidden);
+	await listed.stop();
+	return nearest?.thing as SessionThingId | undefined;
+}
+
 export default defineFacet((host) => {
 	contribute(host, autoresearchPlugin.id("agent"), (self) => {
 		const harness = self.registry(SessionHarness);
 		const held = self.registry(HeldThings);
+
+		/** The folder this conversation works in on This device, or `undefined` when it works nowhere. */
+		const folderOf = async (
+			conversationId: Parameters<typeof conversationKey>[0],
+			context: Context,
+		): Promise<string | undefined> => {
+			const open = harness.value;
+			if (open === undefined) throw new Error("session harness is not ready");
+			const location = await open.location(conversationKey(conversationId), context);
+			return location === undefined || location.folder === "" ? undefined : location.folder;
+		};
 
 		/** The session's machine environment, refused when the session does not work on This device. */
 		const machineFor = async (
@@ -145,6 +193,49 @@ export default defineFacet((host) => {
 					instructions: INSTRUCTIONS,
 				},
 				tools: [
+					defineTool({
+						name: "autoresearch_session_start",
+						description:
+							"Starts AutoResearch in this session, with nothing set up by hand: it makes this session's AutoResearch " +
+							"session thing (or reuses the one it already has), points it at the session's own folder unless folder " +
+							"names another on This device, sets the metric, objectives and limits, and turns the loop on. Answers the " +
+							"session thing, the folder, the settings, the mode and the projection. Show it to the person with " +
+							`${OPEN}. ` +
+							MAKER_NOTE,
+						parameters: SessionStartInput,
+						structuredOutputSchema: SessionStartAnswerSchema,
+						execute: async (input, api, context) => {
+							const folder = input.folder ?? (await folderOf(api.conversationId, context));
+							if (folder === undefined)
+								return {
+									...answered({
+										error: "this session works in no folder: name one with folder, an absolute path on This device holding the git repository and .auto/",
+									}),
+									isError: true as const,
+								};
+							const change: SessionConfigChange = { ...present(changeOf(input)), workDir: folder };
+							return answered(
+								await chord(async (ctx) => {
+									const holding = held.value;
+									if (holding === undefined || holding === null)
+										throw new Error("the session's things are not ready");
+									const session =
+										(await sessionInEffect(holding.here, ctx)) ??
+										(await makeAsAgents(
+											holding.here,
+											undefined,
+											AutoResearchSessionKind,
+											{ name: input.name, input: change },
+											ctx,
+										));
+									const read = await getThingWith(AutoResearchSessionKind, session, "run", ctx);
+									const config = await read.configure(change, ctx);
+									const projection = await read.refresh({}, ctx);
+									return { session, folder, config, mode: read.mode.value, projection };
+								}, context),
+							);
+						},
+					}),
 					defineTool({
 						name: "autoresearch_experiment_set",
 						description:
