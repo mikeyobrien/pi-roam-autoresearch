@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoResearch · Pi Roam UI mocks</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090e17;
+      --panel: #111925;
+      --panel-2: #151f2e;
+      --line: #263247;
+      --muted: #8d9bb0;
+      --text: #edf2f8;
+      --purple: #b7a0ff;
+      --purple-deep: #7357d9;
+      --cyan: #73e2e7;
+      --green: #72dfae;
+      --amber: #f3c77b;
+      --red: #f19a9a;
+      --shadow: 0 22px 70px #0007;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(circle at 85% -10%, #29204d 0, transparent 35rem), var(--bg); color: var(--text); min-height: 100vh; }
+    button, a { font: inherit; }
+    button { cursor: pointer; }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .mock-header { max-width: 1440px; margin: 0 auto; padding: 28px 34px 18px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 11px; margin-right: auto; }
+    .brand-mark { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid #a78bfa66; border-radius: 12px; background: linear-gradient(135deg, #7357d9, #342857); box-shadow: 0 0 28px #7357d944; }
+    .brand-mark svg { width: 22px; height: 22px; }
+    .brand-name { font-size: 17px; font-weight: 750; letter-spacing: -.02em; }
+    .brand-sub { color: var(--muted); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; margin-top: 3px; }
+    .mock-badge { color: var(--amber); border: 1px solid #f3c77b44; background: #f3c77b0d; border-radius: 999px; padding: 7px 10px; font-size: 10px; font-weight: 750; letter-spacing: .1em; }
+    .mock-nav { display: flex; gap: 5px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: #111925aa; }
+    .mock-nav button { border: 0; border-radius: 8px; background: transparent; color: var(--muted); padding: 9px 13px; font-size: 12px; font-weight: 650; }
+    .mock-nav button:hover { color: var(--text); }
+    .mock-nav button.active { color: #171222; background: var(--purple); }
+    .mock-main { max-width: 1440px; margin: 0 auto; padding: 12px 34px 54px; }
+    .mock-intro { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin: 10px 0 24px; }
+    .mock-intro h1 { font-size: clamp(23px, 3vw, 34px); letter-spacing: -.04em; margin: 0 0 7px; }
+    .mock-intro p { color: var(--muted); margin: 0; font-size: 13px; }
+    .mock-intro a { font-size: 12px; white-space: nowrap; }
+    .screen { display: none; animation: appear .22s ease-out; }
+    .screen.active { display: block; }
+    @keyframes appear { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+    .eyebrow { color: var(--purple); font-size: 11px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 12px; }
+    .muted { color: var(--muted); }
+    .small { font-size: 12px; line-height: 1.55; }
+    .panel { background: linear-gradient(145deg, #151f2eee, #101824ee); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+    .button { border: 1px solid var(--line); border-radius: 9px; padding: 10px 14px; color: var(--text); background: #1a2636; font-size: 12px; font-weight: 700; }
+    .button:hover { border-color: #53647e; background: #223148; }
+    .button.primary { color: #171222; background: var(--purple); border-color: var(--purple); }
+    .button.primary:hover { background: #c9baff; }
+    .button.danger { color: var(--red); }
+    .button:disabled { cursor: default; opacity: .65; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 5px 9px; font-size: 10px; font-weight: 750; letter-spacing: .03em; white-space: nowrap; }
+    .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 9px currentColor; }
+    .pill.running { color: var(--green); background: #72dfae12; }
+    .pill.paused { color: var(--amber); background: #f3c77b12; }
+    .pill.off { color: var(--muted); background: #8d9bb012; }
+    .pill.setup { color: var(--purple); background: #b7a0ff12; }
+    .callout { display: flex; gap: 11px; padding: 14px 15px; border: 1px solid #f3c77b38; border-radius: 12px; background: #f3c77b0b; color: #e7d5b5; font-size: 12px; line-height: 1.55; }
+    .callout svg { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 1px; color: var(--amber); }
+    .callout strong { color: var(--amber); }
+    /* Setup */
+    .setup-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, .85fr); gap: 26px; align-items: start; }
+    .setup-copy { padding: 28px 8px 0 0; }
+    .setup-copy h2 { font-size: clamp(28px, 4vw, 46px); line-height: 1.04; letter-spacing: -.055em; margin: 0 0 18px; max-width: 600px; }
+    .setup-copy > p { color: var(--muted); font-size: 15px; line-height: 1.7; max-width: 580px; margin: 0 0 24px; }
+    .setup-copy .callout { max-width: 590px; }
+    .setup-card { padding: 22px; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+    .card-head h3 { margin: 0; font-size: 16px; letter-spacing: -.02em; }
+    .source-row { display: grid; grid-template-columns: 110px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 12px; }
+    .source-row dt { color: var(--muted); }
+    .source-row dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+    .source-row code { color: var(--cyan); font-size: 11px; }
+    .check-list { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 10px; }
+    .check-list li { display: flex; align-items: center; gap: 9px; color: #c4d0df; font-size: 12px; }
+    .check-icon { width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; color: var(--green); background: #72dfae15; font-size: 11px; }
+    .setup-actions { display: flex; gap: 9px; flex-wrap: wrap; }
+    .setup-foot { color: var(--muted); font-size: 11px; line-height: 1.5; margin-top: 15px; }
+    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 24px; }
+    .step { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #111925aa; }
+    .step-number { color: var(--purple); font-size: 11px; font-weight: 800; margin-bottom: 8px; }
+    .step h4 { margin: 0 0 5px; font-size: 13px; }
+    .step p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+    /* Overlay */
+    .overlay-layout { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 22px; align-items: start; }
+    .roam-window { overflow: hidden; min-height: 570px; }
+    .window-bar { height: 48px; display: flex; align-items: center; gap: 7px; padding: 0 16px; border-bottom: 1px solid var(--line); background: #0e1621; }
+    .window-dot { width: 9px; height: 9px; border-radius: 50%; background: #3c4a5e; }
+    .window-dot:first-child { background: #f19a9a88; }
+    .window-dot:nth-child(2) { background: #f3c77b88; }
+    .window-dot:nth-child(3) { background: #72dfae88; }
+    .window-title { margin-left: 10px; color: var(--muted); font-size: 11px; }
+    .window-body { display: grid; grid-template-columns: 180px minmax(0, 1fr); min-height: 522px; }
+    .roam-rail { padding: 18px 12px; border-right: 1px solid var(--line); background: #0e1621; }
+    .rail-label { color: #64748b; font-size: 9px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; padding: 0 8px 10px; }
+    .rail-row { display: flex; align-items: center; gap: 8px; color: #a8b5c7; padding: 8px; border-radius: 7px; font-size: 11px; }
+    .rail-row.active { color: var(--text); background: #b7a0ff16; }
+    .rail-icon { width: 15px; text-align: center; color: var(--purple); }
+    .chat { display: flex; flex-direction: column; min-width: 0; padding: 22px 24px 18px; }
+    .chat-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+    .chat-head h3 { margin: 0; font-size: 14px; }
+    .chat-head span { color: var(--muted); font-size: 10px; }
+    .messages { display: grid; gap: 15px; padding: 22px 0; }
+    .message { max-width: 88%; font-size: 12px; line-height: 1.6; }
+    .message.user { justify-self: end; color: #d9d0fa; background: #7357d922; border: 1px solid #7357d933; border-radius: 12px 12px 3px 12px; padding: 10px 12px; }
+    .message.agent { color: #bdc9d8; }
+    .message.agent strong { color: var(--text); }
+    .message-code { margin-top: 8px; padding: 9px 11px; border-radius: 7px; background: #080d14; color: var(--cyan); font: 10px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .composer-wrap { margin-top: auto; }
+    .autoresearch-overlay { position: relative; margin: 0 0 10px; padding: 14px; border: 1px solid #7357d966; border-radius: 13px; background: linear-gradient(120deg, #211a38, #121b2a); box-shadow: 0 8px 25px #0004; }
+    .overlay-top { display: flex; align-items: center; gap: 9px; }
+    .overlay-icon { width: 27px; height: 27px; display: grid; place-items: center; border-radius: 8px; background: #7357d933; color: var(--purple); }
+    .overlay-icon svg { width: 16px; height: 16px; }
+    .overlay-title { font-size: 12px; font-weight: 750; }
+    .overlay-subtitle { color: var(--muted); font-size: 10px; margin-top: 3px; }
+    .overlay-top .pill { margin-left: auto; }
+    .overlay-metrics { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin: 14px 0 12px; }
+    .overlay-metric label { display: block; color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 4px; }
+    .overlay-metric strong { font-size: 15px; letter-spacing: -.03em; }
+    .overlay-metric .good { color: var(--green); }
+    .overlay-bottom { display: flex; align-items: center; gap: 8px; }
+    .sparkline { width: 92px; height: 25px; margin-right: auto; }
+    .overlay-bottom .button { padding: 7px 10px; font-size: 10px; }
+    .composer { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid #35445a; border-radius: 11px; background: #0b121d; color: var(--muted); font-size: 11px; }
+    .composer .placeholder { flex: 1; }
+    .send { width: 25px; height: 25px; display: grid; place-items: center; border-radius: 7px; background: var(--purple); color: #171222; font-weight: 800; }
+    .overlay-notes { padding-top: 8px; }
+    .overlay-notes h3 { font-size: 15px; margin: 0 0 10px; }
+    .note-card { padding: 15px; border: 1px solid var(--line); border-radius: 12px; background: #111925aa; margin-bottom: 12px; }
+    .note-card h4 { font-size: 12px; margin: 0 0 7px; }
+    .note-card p { color: var(--muted); font-size: 11px; line-height: 1.55; margin: 0; }
+    .note-card .pill { margin-bottom: 10px; }
+    /* Dashboard */
+    .dashboard { overflow: hidden; }
+    .dashboard-head { display: flex; align-items: center; gap: 14px; padding: 20px 22px; border-bottom: 1px solid var(--line); }
+    .dashboard-head .brand-mark { width: 32px; height: 32px; border-radius: 9px; }
+    .dashboard-head h2 { font-size: 17px; margin: 0 0 5px; }
+    .dashboard-head p { color: var(--muted); font-size: 11px; margin: 0; }
+    .dashboard-head .pill { margin-left: auto; }
+    .dashboard-head .button { padding: 8px 11px; font-size: 11px; }
+    .dashboard-body { padding: 20px 22px 24px; }
+    .metric-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+    .metric-card { padding: 15px; border: 1px solid var(--line); border-radius: 12px; background: #0e1621; }
+    .metric-card label { display: block; color: var(--muted); font-size: 10px; margin-bottom: 8px; }
+    .metric-card strong { display: block; font-size: 23px; letter-spacing: -.04em; }
+    .metric-card small { display: block; color: var(--muted); font-size: 10px; margin-top: 5px; }
+    .metric-card .good { color: var(--green); }
+    .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(240px, .75fr); gap: 16px; }
+    .chart-panel, .objective-panel, .runs-panel { border: 1px solid var(--line); border-radius: 12px; background: #0e1621; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+    .panel-head h3 { font-size: 12px; margin: 0; }
+    .panel-head span { color: var(--muted); font-size: 10px; }
+    .chart { padding: 15px 16px 8px; }
+    .chart svg { display: block; width: 100%; height: 190px; }
+    .chart-legend { display: flex; gap: 15px; color: var(--muted); font-size: 10px; padding: 0 16px 14px; }
+    .legend-line { display: inline-flex; align-items: center; gap: 6px; }
+    .legend-line::before { content: ""; width: 15px; height: 2px; background: var(--purple); }
+    .legend-line.baseline::before { background: #53647e; }
+    .objective-panel { padding-bottom: 12px; }
+    .objective-panel .panel-head { border-bottom: 0; }
+    .objective-content { padding: 0 16px; }
+    .objective-content h4 { font-size: 13px; margin: 5px 0 8px; }
+    .objective-content p { color: var(--muted); font-size: 11px; line-height: 1.55; margin: 0 0 15px; }
+    .objective-stat { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding: 10px 0; font-size: 11px; }
+    .objective-stat span { color: var(--muted); }
+    .objective-stat strong { font-weight: 650; text-align: right; }
+    .runs-panel { margin-top: 16px; overflow-x: auto; }
+    .run-filters { display: flex; gap: 6px; }
+    .run-filters button { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 6px; padding: 5px 8px; font-size: 9px; }
+    .run-filters button.active { color: var(--purple); border-color: #7357d966; background: #7357d916; }
+    table { width: 100%; border-collapse: collapse; min-width: 650px; }
+    th { color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: .09em; text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+    td { padding: 12px 16px; border-bottom: 1px solid #263247aa; font-size: 11px; color: #c4d0df; }
+    tr:last-child td { border-bottom: 0; }
+    td.commit { color: var(--cyan); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    td .status { display: inline-block; border-radius: 5px; padding: 4px 7px; font-size: 9px; font-weight: 750; }
+    .status.keep { color: var(--green); background: #72dfae12; }
+    .status.discard { color: var(--red); background: #f19a9a12; }
+    .status.crash { color: var(--amber); background: #f3c77b12; }
+    .table-note { color: var(--muted); font-size: 10px; padding: 12px 16px; border-top: 1px solid var(--line); }
+    .mock-footer { color: #64748b; font-size: 10px; text-align: center; padding: 0 20px 30px; }
+    @media (max-width: 1000px) {
+      .setup-grid, .overlay-layout, .dashboard-grid { grid-template-columns: 1fr; }
+      .setup-copy { padding-right: 0; }
+      .overlay-notes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .overlay-notes h3 { grid-column: 1 / -1; }
+      .note-card { margin-bottom: 0; }
+      .metric-cards { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 650px) {
+      .mock-header, .mock-main { padding-left: 16px; padding-right: 16px; }
+      .mock-header { padding-top: 18px; }
+      .mock-nav { width: 100%; }
+      .mock-nav button { flex: 1; padding: 9px 6px; }
+      .mock-badge { order: 3; }
+      .mock-intro { display: block; }
+      .mock-intro a { display: inline-block; margin-top: 12px; }
+      .setup-grid { gap: 18px; }
+      .setup-card { padding: 17px; }
+      .source-row { grid-template-columns: 85px 1fr; }
+      .steps { grid-template-columns: 1fr; }
+      .window-body { grid-template-columns: 1fr; }
+      .roam-rail { display: none; }
+      .chat { padding: 16px 13px; }
+      .overlay-metrics { grid-template-columns: 1fr 1fr; }
+      .overlay-metric:last-child { grid-column: 1 / -1; }
+      .overlay-bottom { flex-wrap: wrap; }
+      .sparkline { width: 100%; margin-bottom: 5px; }
+      .overlay-notes { grid-template-columns: 1fr; }
+      .dashboard-head { flex-wrap: wrap; padding: 16px; }
+      .dashboard-head .pill { margin-left: 0; }
+      .dashboard-body { padding: 15px; }
+      .metric-cards { gap: 8px; }
+      .metric-card { padding: 12px; }
+      .metric-card strong { font-size: 19px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="mock-header">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 3h6M10 3v6l-5.5 9.2A1.8 1.8 0 0 0 6 21h12a1.8 1.8 0 0 0 1.5-2.8L14 9V3"/><path d="M7.5 15h9M9 12h6"/></svg>
+      </div>
+      <div><div class="brand-name">AutoResearch</div><div class="brand-sub">Pi Roam interface</div></div>
+    </div>
+    <span class="mock-badge">UI MOCK · NOT CONNECTED</span>
+    <nav class="mock-nav" aria-label="Mock screens">
+      <button class="active" data-screen="setup">01 Setup</button>
+      <button data-screen="overlay">02 Overlay</button>
+      <button data-screen="dashboard">03 Dashboard</button>
+    </nav>
+  </header>
+
+  <main class="mock-main">
+    <div class="mock-intro">
+      <div><h1>One experiment loop. Full engine. Three surfaces.</h1><p>Interactive, static mocks using sample data. Nothing on this page touches your machine.</p></div>
+      <a href="../docs/design.md">Read the high-level design →</a>
+    </div>
+
+    <section class="screen active" id="screen-setup" aria-labelledby="setup-title">
+      <div class="setup-grid">
+        <div class="setup-copy">
+          <div class="eyebrow">01 / Full port</div>
+          <h2 id="setup-title">Bring the full engine into Roam.</h2>
+          <p>Port the complete experiment lifecycle, metrics, recovery, git behavior, commands and skills into native Pi Roam APIs.</p>
+          <div class="callout">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2.8 20h18.4L12 3Z"/><path d="M12 9v5M12 17.5v.1"/></svg>
+            <div><strong>Full port, not a terminal plugin.</strong> Upstream 2.4.0 cannot load unchanged in Roam. The target ports its behavior into the worker and UI described in the design; no terminal package is required.</div>
+          </div>
+        </div>
+        <div class="panel setup-card">
+          <div class="card-head"><h3>Engine port</h3><span class="pill setup" id="install-status">Port needed</span></div>
+          <dl>
+            <div class="source-row"><dt>Source</dt><dd><code>pi-autoresearch</code> · ported source</dd></div>
+            <div class="source-row"><dt>Version</dt><dd>2.4.0 · compatibility baseline</dd></div>
+            <div class="source-row"><dt>Machine</dt><dd>This device</dd></div>
+            <div class="source-row"><dt>Requires</dt><dd>Pi Roam · Durable worker</dd></div>
+          </dl>
+          <ul class="check-list">
+            <li><span class="check-icon">✓</span>Full lifecycle and Pareto parity</li>
+            <li><span class="check-icon">✓</span>Roam worker and transcript mapping</li>
+            <li><span class="check-icon">✓</span>No terminal Pi dependency</li>
+          </ul>
+          <div class="setup-actions"><button class="button primary" id="install-button">Enable full port</button><a class="button" href="https://github.com/davebcn87/pi-autoresearch" target="_blank" rel="noreferrer">Upstream docs</a></div>
+          <div class="setup-foot" id="install-foot">This button is a mock. It will not port, install or modify anything.</div>
+        </div>
+      </div>
+      <div class="steps">
+        <div class="step"><div class="step-number">01</div><h4>Inventory the engine</h4><p>Every upstream module and test is mapped to its Roam destination.</p></div>
+        <div class="step"><div class="step-number">02</div><h4>Port the host boundary</h4><p>Durable, process, git, commands and page APIs replace terminal-Pi APIs.</p></div>
+        <div class="step"><div class="step-number">03</div><h4>Verify full parity</h4><p>Unit, component and disposable-repository tests cover the complete workflow.</p></div>
+      </div>
+    </section>
+
+    <section class="screen" id="screen-overlay" aria-labelledby="overlay-heading">
+      <div class="overlay-layout">
+        <div class="panel roam-window">
+          <div class="window-bar"><span class="window-dot"></span><span class="window-dot"></span><span class="window-dot"></span><span class="window-title">Pi Roam · Coding / roam-kit / experiment-session</span></div>
+          <div class="window-body">
+            <aside class="roam-rail">
+              <div class="rail-label">Workspace</div>
+              <div class="rail-row"><span class="rail-icon">⌂</span>Home</div>
+              <div class="rail-row active"><span class="rail-icon">▤</span>roam-kit</div>
+              <div class="rail-row"><span class="rail-icon">◷</span>Sessions</div>
+              <div class="rail-label" style="padding-top:22px">Session</div>
+              <div class="rail-row"><span class="rail-icon">▢</span>Chat</div>
+              <div class="rail-row"><span class="rail-icon">⚙</span>Changes</div>
+              <div class="rail-row"><span class="rail-icon">⌘</span>Terminals</div>
+            </aside>
+            <div class="chat">
+              <div class="chat-head"><h3 id="overlay-heading">Optimize the test loop</h3><span>roam-kit · main</span></div>
+              <div class="messages">
+                <div class="message user">Help me make the unit test suite faster without weakening the checks.</div>
+                <div class="message agent"><strong>AutoResearch is running.</strong> I’ll measure the current suite, try one focused change, and keep it only if correctness and runtime improve.<div class="message-code">METRIC name=runtime value=18.4 unit=seconds</div></div>
+              </div>
+              <div class="composer-wrap">
+                <div class="autoresearch-overlay">
+                  <div class="overlay-top">
+                    <div class="overlay-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 3h6M10 3v6l-5.5 9.2A1.8 1.8 0 0 0 6 21h12a1.8 1.8 0 0 0 1.5-2.8L14 9V3"/><path d="M7.5 15h9"/></svg></div>
+                    <div><div class="overlay-title">AutoResearch</div><div class="overlay-subtitle">unit test runtime · lower is better</div></div>
+                    <span class="pill running" id="overlay-status">Running</span>
+                  </div>
+                  <div class="overlay-metrics">
+                    <div class="overlay-metric"><label>Current run</label><strong>18.4s</strong></div>
+                    <div class="overlay-metric"><label>Best so far</label><strong>16.1s</strong></div>
+                    <div class="overlay-metric"><label>Improvement</label><strong class="good">−12.8%</strong></div>
+                  </div>
+                  <div class="overlay-bottom">
+                    <svg class="sparkline" viewBox="0 0 100 28" preserveAspectRatio="none" aria-label="Recent metric trend"><path d="M1 5 12 8 23 6 34 13 45 11 56 17 67 15 78 21 99 23" fill="none" stroke="#b7a0ff" stroke-width="2"/><path d="M1 25H99" stroke="#263247" stroke-width="1"/></svg>
+                    <button class="button" id="pause-button">Pause</button><button class="button primary" data-screen="dashboard">Dashboard</button>
+                  </div>
+                </div>
+                <div class="composer"><span class="placeholder">Ask AutoResearch to try another idea…</span><span class="send">↑</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <aside class="overlay-notes">
+          <h3>Compact by default</h3>
+          <div class="note-card"><span class="pill running">Running</span><h4>Useful at a glance</h4><p>Status, objective, current result and the best metric stay beside the composer without taking over the conversation.</p></div>
+          <div class="note-card"><span class="pill paused">Paused</span><h4>Always in control</h4><p>Pause preserves history. Resume is explicit; closing the dashboard never aborts a run.</p></div>
+          <div class="note-card"><span class="pill setup">Phone ready</span><h4>One tap to details</h4><p>The card collapses to a status chip and opens the full dashboard as a sheet.</p></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="screen" id="screen-dashboard" aria-labelledby="dashboard-title">
+      <div class="panel dashboard">
+        <div class="dashboard-head">
+          <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 3h6M10 3v6l-5.5 9.2A1.8 1.8 0 0 0 6 21h12a1.8 1.8 0 0 0 1.5-2.8L14 9V3"/><path d="M7.5 15h9"/></svg></div>
+          <div><h2 id="dashboard-title">Optimize the test loop</h2><p>roam-kit · .auto/log.jsonl · single + Pareto</p></div>
+          <span class="pill running" id="dashboard-status">Running</span>
+          <button class="button" id="dashboard-pause">Pause</button><button class="button danger">Finalize</button>
+        </div>
+        <div class="dashboard-body">
+          <div class="metric-cards">
+            <div class="metric-card"><label>Baseline</label><strong>18.4s</strong><small>first successful run</small></div>
+            <div class="metric-card"><label>Best result</label><strong class="good">16.1s</strong><small>run #04 · kept</small></div>
+            <div class="metric-card"><label>Improvement</label><strong class="good">−12.8%</strong><small>against baseline</small></div>
+            <div class="metric-card"><label>Loop time</label><strong>7m 12s</strong><small>run 32s · checks 4s</small></div>
+          </div>
+          <div class="dashboard-grid">
+            <div class="chart-panel">
+              <div class="panel-head"><h3>Runtime over experiments</h3><span>seconds · lower is better</span></div>
+              <div class="chart"><svg viewBox="0 0 600 190" preserveAspectRatio="none" aria-label="Sample runtime chart"><defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b7a0ff" stop-opacity=".25"/><stop offset="1" stop-color="#b7a0ff" stop-opacity="0"/></linearGradient></defs><path d="M0 30H600M0 80H600M0 130H600M0 180H600" stroke="#263247" stroke-width="1"/><path d="M0 180 60 155 120 162 180 125 240 137 300 102 360 112 420 76 480 84 540 58 600 64V190H0Z" fill="url(#area)"/><path d="M0 180 60 155 120 162 180 125 240 137 300 102 360 112 420 76 480 84 540 58 600 64" fill="none" stroke="#b7a0ff" stroke-width="3" stroke-linejoin="round"/><path d="M0 180H600" stroke="#53647e" stroke-dasharray="5 6"/><circle cx="540" cy="58" r="5" fill="#72dfae" stroke="#0e1621" stroke-width="3"/></svg></div>
+              <div class="chart-legend"><span class="legend-line">Measured runtime</span><span class="legend-line baseline">Baseline 18.4s</span></div>
+            </div>
+            <div class="objective-panel">
+              <div class="panel-head"><h3>Experiment objective</h3><span>EDIT</span></div>
+              <div class="objective-content"><h4>Make unit tests faster</h4><p>Preserve the existing correctness checks. Try focused changes to the test workload and report any tradeoffs.</p><div class="objective-stat"><span>Primary metric</span><strong>runtime · seconds ↓</strong></div><div class="objective-stat"><span>Correctness gate</span><strong>.auto/checks.sh</strong></div><div class="objective-stat"><span>Time goal</span><strong>5 min / run</strong></div><div class="objective-stat"><span>Selection</span><strong>Geo-mean / Pareto</strong></div><div class="objective-stat"><span>Confidence</span><strong style="color:var(--green)">2.4× noise floor</strong></div></div>
+            </div>
+          </div>
+          <div class="runs-panel">
+            <div class="panel-head"><h3>Experiment history</h3><div class="run-filters"><button class="active" data-filter="all">All</button><button data-filter="keep">Kept</button><button data-filter="discard">Discarded</button></div></div>
+            <table><thead><tr><th>Run</th><th>Commit</th><th>Status</th><th>Runtime</th><th>Description</th></tr></thead><tbody id="run-body">
+              <tr data-status="keep"><td>#04</td><td class="commit">a91f3c2</td><td><span class="status keep">keep</span></td><td>16.1s</td><td>Cache immutable test fixtures</td></tr>
+              <tr data-status="discard"><td>#03</td><td class="commit">7b20e19</td><td><span class="status discard">discard</span></td><td>19.2s</td><td>Parallelize independent suites</td></tr>
+              <tr data-status="keep"><td>#02</td><td class="commit">42c8aa1</td><td><span class="status keep">keep</span></td><td>17.3s</td><td>Remove duplicate setup work</td></tr>
+              <tr data-status="crash"><td>#01</td><td class="commit">—</td><td><span class="status crash">crash</span></td><td>—</td><td>Baseline measurement</td></tr>
+            </tbody></table><div class="table-note">Sample data only · full logs stay in the project’s .auto/ directory</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="mock-footer">AutoResearch design mock · no network requests · no engine ported</footer>
+  <script>
+    const screens = [...document.querySelectorAll('.screen')];
+    const navButtons = [...document.querySelectorAll('.mock-nav [data-screen]')];
+    function showScreen(id) {
+      screens.forEach((screen) => { screen.classList.toggle('active', screen.id === `screen-${id}`); });
+      navButtons.forEach((button) => { button.classList.toggle('active', button.dataset.screen === id); });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    document.querySelectorAll('[data-screen]').forEach((button) => { button.addEventListener('click', () => showScreen(button.dataset.screen)); });
+
+    let ported = false;
+    const installButton = document.querySelector('#install-button');
+    installButton.addEventListener('click', () => {
+      if (ported) return;
+      installButton.disabled = true;
+      installButton.textContent = 'Porting…';
+      document.querySelector('#install-status').textContent = 'Porting';
+      document.querySelector('#install-foot').textContent = 'Mock progress only — no files are being changed.';
+      setTimeout(() => {
+        ported = true;
+        installButton.textContent = 'Full port ready';
+        document.querySelector('#install-status').textContent = 'Roam ready';
+        document.querySelector('#install-foot').textContent = 'Mock complete. The full engine would run through the Roam worker.';
+      }, 900);
+    });
+
+    let paused = false;
+    function togglePause() {
+      paused = !paused;
+      const status = paused ? 'Paused' : 'Running';
+      const pillClass = paused ? 'paused' : 'running';
+      document.querySelector('#overlay-status').textContent = status;
+      document.querySelector('#overlay-status').className = `pill ${pillClass}`;
+      document.querySelector('#dashboard-status').textContent = status;
+      document.querySelector('#dashboard-status').className = `pill ${pillClass}`;
+      document.querySelector('#pause-button').textContent = paused ? 'Resume' : 'Pause';
+      document.querySelector('#dashboard-pause').textContent = paused ? 'Resume' : 'Pause';
+    }
+    document.querySelector('#pause-button').addEventListener('click', togglePause);
+    document.querySelector('#dashboard-pause').addEventListener('click', togglePause);
+
+    document.querySelectorAll('[data-filter]').forEach((button) => { button.addEventListener('click', () => {
+      document.querySelectorAll('[data-filter]').forEach((other) => { other.classList.toggle('active', other === button); });
+      const filter = button.dataset.filter;
+      document.querySelectorAll('#run-body tr').forEach((row) => { row.style.display = filter === 'all' || row.dataset.status === filter ? '' : 'none'; });
+    }); });
+  </script>
+</body>
+</html>

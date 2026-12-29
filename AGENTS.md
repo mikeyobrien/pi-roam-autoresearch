@@ -1,0 +1,64 @@
+# AUTORESEARCH
+
+A Pi Roam plugin: the port of the `pi-autoresearch` 2.4.0 engine with native experiment controls. This repository is
+the plugin itself — the repository root is the folder Pi Roam loads, and the manifest name `mobrienv.autoresearch`
+matches `plugin()` in `plugin.ts`.
+
+## Layout
+
+- `plugin.ts`, `plugin.json` — the manifest and the plugin entry.
+- `contract.ts` — the public contract: the `mobrienv.autoresearch.session` thing and its view.
+- `server.ts`, `worker.ts`, `runner.ts`, `session-view.ts`, `web.tsx`, `messages.ts` — the server facet, the worker
+  tools, the attempt runner, the page view and their messages.
+- `engine/` — the vendored upstream modules with their MIT notice (`engine/NOTICE.md`, `engine/LICENSE`). Keep the
+  provenance and do not edit upstream behaviour without a test that says why.
+- `test/` — the ported engine tests, the verdict tests, the attempt runner, the server, and the dashboard page.
+- `docs/design.md`, `mocks/` — the high-level design and its UI mocks.
+
+## Node and tooling
+
+- Use the bundled Node first on `PATH` (`v26.15.1`, the `engines.node` floor):
+  `/home/mobrienv/.local/share/pi/install/pi-roam/202612251826/node/bin/node`. Add its directory to `PATH` in every
+  shell you run npm or tests in.
+- The `pi-roam` CLI is `~/.local/bin/pi-roam`; do not assume it is on `PATH`.
+- `@earendil-works/pi-roam` stays a peer dependency and an exact dev dependency, never a runtime dependency. Do not add
+  React, React DOM, Elanor, or other Pi Roam host packages. Plugins ship as source, not a `dist/` build, so use the
+  `tsconfig.plugin.json` and `biome.plugin.json` bases the manifest package supplies.
+- Keep `plugin.json`'s `version` equal to `package.json`'s `version`.
+
+## Commands
+
+```sh
+npm install --ignore-scripts
+npm run format
+npm run check      # tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .
+npm test           # node --test over test/*.test.ts
+npm run test:page  # node --test over test/*.test.tsx, in a real browser
+```
+
+Page tests need Chrome or Chromium; set `CHROMIUM_BIN` when automatic browser discovery fails. `npm run check` calls
+`pi-roam plugin check .`, so put `~/.local/bin` on `PATH`.
+
+## Install and apply
+
+Pi Roam watches a folder source; edits are pending until **Apply** on the Plugins page or `pi-roam apply`.
+Dependency changes need a fresh `npm install --ignore-scripts` first.
+
+```sh
+~/.local/bin/pi-roam plugin install /home/mobrienv/Projects/autoresearch --yes
+~/.local/bin/pi-roam apply
+```
+
+An install or apply in a running Pi is a deliberate step: do it only when the person has said so.
+
+## Scope and safety
+
+- This device only: the server facet reads `<folder>/.auto/log.jsonl` on this machine, and the worker runs
+  `.auto/measure.sh`, `.auto/checks.sh` and git in the session's folder.
+- Never `git clean`: a revert saves the attempt ref, resets and checks out, but deletes no untracked file.
+- `.auto/log.jsonl` is the single source of truth; the page reads the projection and never edits git or `.auto/`.
+
+## Git
+
+Sign off each commit with the model and effort used. Keep build output, `node_modules/`, logs and `.auto/` artifacts out
+of the repository.

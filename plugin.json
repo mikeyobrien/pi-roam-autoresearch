@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "mobrienv.autoresearch",
+	"version": "0.1.0",
+	"title": "AutoResearch",
+	"description": "Port the full pi-autoresearch engine into Pi Roam with native experiment controls."
+}
