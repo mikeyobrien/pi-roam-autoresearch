@@ -14,7 +14,7 @@ import type {
 } from "./contract.ts";
 import { reconstructJsonlState } from "./engine/jsonl.ts";
 import { sessionFilePath } from "./engine/paths.ts";
-import { type ObjectiveSession, projectLog, projectObjectives } from "./engine/projection.ts";
+import { type ObjectiveSession, projectObjectives, projectState } from "./engine/projection.ts";
 
 /** The settings a session starts with, before anything is set. */
 export const DEFAULT_CONFIG: SessionConfig = {
@@ -126,8 +126,8 @@ export function readProjection(config: SessionConfig, now: number = Date.now()):
 		return emptyProjection(config, now, `the log could not be read: ${(error as Error).message}`);
 	}
 
-	const view = projectLog(text);
 	const state = reconstructJsonlState(text);
+	const view = projectState(state);
 	const runs: RunRow[] = view.runs.slice(-RUNS_SHOWN).map((run) =>
 		present({
 			run: run.run,

@@ -9,6 +9,7 @@
 import {
 	firstComparableBaseline,
 	firstSuccessfulRun,
+	type ReconstructedJsonlState,
 	type ReconstructedMetricDef,
 	type ReconstructedRun,
 	reconstructJsonlState,
@@ -108,8 +109,8 @@ function deltaPercent(val: number, base: number): number | null {
 	return ((val - base) / Math.abs(base)) * 100;
 }
 
-export function projectLog(jsonlText: string): AutoresearchView {
-	const st = reconstructJsonlState(jsonlText);
+/** The projection of an already reconstructed log: one parse, many consumers. */
+export function projectState(st: ReconstructedJsonlState): AutoresearchView {
 	const cur = st.results.filter((r) => r.segment === st.currentSegment);
 
 	const counts = {
@@ -204,6 +205,10 @@ export function projectLog(jsonlText: string): AutoresearchView {
 		learnings,
 		runs: st.results,
 	};
+}
+
+export function projectLog(jsonlText: string): AutoresearchView {
+	return projectState(reconstructJsonlState(jsonlText));
 }
 
 export interface MetricChangeView {
