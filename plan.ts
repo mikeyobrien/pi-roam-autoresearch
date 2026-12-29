@@ -1,0 +1,115 @@
+// The session's durable plan: `.auto/prompt.md`, the playbook a fresh agent — or one after compaction — reads to run
+// the loop. Its headings are upstream's (skills/autoresearch-create/SKILL.md, pi-autoresearch 2.4.0): objective,
+// metrics, how to run, files in scope, off limits, constraints, what's been tried. The plugin composes it from the
+// fields the agent gives and the session's own settings, so the plan always says what the log says it measures.
+import type { SessionConfig } from "./contract.ts";
+import { AUTO_DIR } from "./engine/paths.ts";
+
+/** The plan's file inside the session folder. */
+export const PROMPT_FILE = `${AUTO_DIR}/prompt.md`;
+/** The benchmark script the plan's "How to Run" names. */
+export const MEASURE_FILE = `${AUTO_DIR}/measure.sh`;
+/** The optional correctness gate that runs after a passing benchmark. */
+export const CHECKS_FILE = `${AUTO_DIR}/checks.sh`;
+
+/** How much of the plan is put in the agent's context at most; the file holds all of it. */
+export const PROMPT_PROMPT_MAX_CHARS = 16_000;
+
+/** What the agent tells the plan: what it optimizes, what it may touch, and what it must not. */
+export type PlanFields = {
+	/** What is being optimized, in a sentence: the workload and the goal. */
+	objective: string;
+	/** Every file the agent may modify. */
+	filesInScope: readonly string[];
+	/** What must not be touched. */
+	offLimits?: readonly string[];
+	/** Hard rules: tests pass, no benchmark overfitting, precision kept. */
+	constraints?: readonly string[];
+	/** What has been tried so far: wins, insights, dead ends. */
+	tried?: string;
+};
+
+/** A list as the plan shows it: one bullet per entry, or a dash when the agent gave none. */
+function bullets(entries: readonly string[] | undefined, none: string): string {
+	const kept = (entries ?? []).map((entry) => entry.trim()).filter((entry) => entry !== "");
+	if (kept.length === 0) return `- ${none}`;
+	return kept.map((entry) => `- ${entry}`).join("\n");
+}
+
+/** The session's metrics as the plan shows them: the primary metric, or every objective. */
+function metrics(config: SessionConfig): string {
+	if (config.objectives.length >= 2) {
+		return config.objectives
+			.map((objective) => {
+				const unit = objective.unit === "" ? "" : ` (${objective.unit})`;
+				const weight = objective.weight === undefined ? "" : `, weight ${objective.weight}`;
+				return `- **${objective.name}**${unit}, ${objective.direction} is better${weight}`;
+			})
+			.join("\n");
+	}
+	const unit = config.metricUnit === "" ? "" : ` (${config.metricUnit})`;
+	return `- **${config.metricName}**${unit}, ${config.direction} is better`;
+}
+
+/** The session's limits as the plan shows them. */
+function limits(config: SessionConfig): string {
+	const lines: string[] = [];
+	if (config.selectionStrategy === "pareto" && config.objectives.length >= 2)
+		lines.push("- Selection: pareto — every non-dominated keep gets its own frontier branch");
+	if (config.maxRegressionPercent !== undefined)
+		lines.push(`- No objective may regress more than ${config.maxRegressionPercent}%`);
+	if (config.maxIterations !== undefined)
+		lines.push(`- The loop stops itself after ${config.maxIterations} experiments in this segment`);
+	if (config.experimentTimeGoalSeconds !== undefined)
+		lines.push(`- A benchmark is expected to take about ${config.experimentTimeGoalSeconds}s`);
+	return lines.length === 0 ? "- No extra limit is set" : lines.join("\n");
+}
+
+/**
+ * The plan's text: upstream's playbook headings filled from `fields` and the session's settings, with the benchmark
+ * contract the runner enforces spelled out. It names no file the agent may not touch beyond what it gave.
+ */
+export function renderPlan(config: SessionConfig, fields: PlanFields): string {
+	const name = config.name.trim() === "" ? "AutoResearch session" : config.name.trim();
+	const objective = fields.objective.trim();
+	return [
+		`# Autoresearch: ${name}`,
+		"",
+		"## Objective",
+		objective === "" ? "- (not given)" : objective,
+		"",
+		"## Metrics",
+		metrics(config),
+		"",
+		limits(config),
+		"",
+		"## How to Run",
+		`\`./${MEASURE_FILE}\` — outputs \`METRIC name=number\` lines, one for every metric above.`,
+		`\`./${CHECKS_FILE}\`, when present, runs after a passing benchmark and must exit 0.`,
+		"",
+		"## Files in Scope",
+		bullets(fields.filesInScope, "(none given)"),
+		"",
+		"## Off Limits",
+		bullets(fields.offLimits, "Nothing else is off limits; keep changes inside the files in scope."),
+		"",
+		"## Constraints",
+		bullets(fields.constraints, "Do not overfit to the benchmark; prefer general improvements."),
+		"",
+		"## What's Been Tried",
+		fields.tried === undefined || fields.tried.trim() === "" ? "- Nothing yet." : fields.tried.trim(),
+		"",
+	].join("\n");
+}
+
+/**
+ * The plan as the agent's context gets it, within `max` characters: whole text when it fits, else its head and a line
+ * saying how much is left out and where the file is.
+ */
+export function planPromptText(folder: string, text: string, max = PROMPT_PROMPT_MAX_CHARS): string {
+	const head = `AutoResearch plan — ${folder}/${PROMPT_FILE}. Read it at the start of every session and after compaction.`;
+	if (text.length <= max) return `${head}\n\n${text}`;
+	const kept = text.slice(0, max);
+	const cut = text.length - max;
+	return `${head}\n\n${kept}\n\n… (${cut} more characters; read the file for the rest)`;
+}

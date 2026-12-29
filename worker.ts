@@ -14,7 +14,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { chord, defineExtension } from "@earendil-works/pi-roam/v1/worker";
+import { chord, defineExtension, section } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	defineTool,
@@ -30,6 +30,8 @@ import {
 	ExperimentAnswer,
 	ExperimentInput,
 	ExperimentSetInput,
+	PlanAnswer as PlanAnswerSchema,
+	PlanInput,
 	type SessionConfig,
 	type SessionConfigChange,
 	SessionParameter,
@@ -38,6 +40,7 @@ import {
 	type SessionThingId,
 	StatusAnswer,
 } from "./contract.ts";
+import { CHECKS_FILE, MEASURE_FILE, type PlanFields, PROMPT_FILE, planPromptText, renderPlan } from "./plan.ts";
 import { autoresearchPlugin } from "./plugin.ts";
 import { ExperimentRefused, type MachineRunner, runExperiment } from "./runner.ts";
 
@@ -78,6 +81,10 @@ const INSTRUCTIONS = [
 	"Call autoresearch_session_start first: it makes this session's AutoResearch session thing (or reuses the one it already has),",
 	"points it at the session's own folder unless you pass folder, sets the primary metric, the objectives and the limits, and turns the loop on.",
 	`Then show that thing to the person with ${OPEN}, and tell them what it is measuring and where.`,
+	"Before the first experiment, call autoresearch_plan: it writes the session's plan (.auto/prompt.md: objective, metrics,",
+	"how to run, files in scope, off limits, constraints) and, when you give them, the benchmark (.auto/measure.sh) and its",
+	"correctness gate (.auto/checks.sh). Files that are already there are kept as they are unless you pass replace.",
+	"Read the plan at the start of every session and after compaction: it is put in your context from .auto/prompt.md.",
 	"Then call autoresearch_experiment once per attempt with what it changes and its hypothesis. The benchmark is .auto/measure.sh,",
 	"whose output must contain a METRIC line for each required metric; .auto/checks.sh, when present, runs after a passing benchmark.",
 	"A keep is committed to git; a non-keep is saved under refs/autoresearch/attempts/<run> and the code is put back on the last kept commit.",
@@ -237,6 +244,75 @@ export default defineFacet((host) => {
 						},
 					}),
 					defineTool({
+						name: "autoresearch_plan",
+						description:
+							"The session's durable plan, before the first experiment: it writes .auto/prompt.md (objective, metrics, how to " +
+							"run, files in scope, off limits, constraints) and, when you give them, the benchmark (.auto/measure.sh) and its " +
+							"correctness gate (.auto/checks.sh) in the session's folder. A file that is already there is kept as it is " +
+							"unless replace is true. The plan is put in your context from .auto/prompt.md, so read it at the start of every " +
+							"session and after compaction. Answers what it wrote, what it kept, and whether a harness is there.",
+						parameters: PlanInput,
+						structuredOutputSchema: PlanAnswerSchema,
+						execute: async (input, api, context) => {
+							const config = await chord(async (ctx) => {
+								const read = await getThingWith(AutoResearchSessionKind, input.session, "run", ctx);
+								return plain<SessionConfig>(read.config.value);
+							}, context);
+							const folder = config.workDir;
+							if (folder === undefined)
+								return {
+									...answered({ error: "this session has no folder: call autoresearch_session_start first" }),
+									isError: true as const,
+								};
+							const machine = await machineFor(api.conversationId, context);
+							const replace = input.replace === true;
+							const written: string[] = [];
+							const kept: string[] = [];
+							const fields: PlanFields = {
+								objective: input.objective,
+								filesInScope: input.filesInScope,
+								offLimits: input.offLimits,
+								constraints: input.constraints,
+								tried: input.tried,
+							};
+							if ((await machine.exists(`${folder}/${PROMPT_FILE}`)) && !replace) kept.push(PROMPT_FILE);
+							else {
+								await machine.writeText(`${folder}/${PROMPT_FILE}`, renderPlan(config, fields));
+								written.push(PROMPT_FILE);
+							}
+							const scripts: readonly (readonly [string, string | undefined])[] = [
+								[MEASURE_FILE, input.measure],
+								[CHECKS_FILE, input.checks],
+							];
+							for (const [file, text] of scripts) {
+								const script = text?.trim() ?? "";
+								const exists = await machine.exists(`${folder}/${file}`);
+								if (script === "") {
+									if (exists) kept.push(file);
+									continue;
+								}
+								if (exists && !replace) {
+									kept.push(file);
+									continue;
+								}
+								await machine.writeText(`${folder}/${file}`, script.endsWith("\n") ? script : `${script}\n`);
+								await machine.exec(["chmod", "+x", `${folder}/${file}`], {
+									cwd: folder,
+									timeoutMs: 10_000,
+									onOutput: () => {},
+								});
+								written.push(file);
+							}
+							return answered({
+								folder,
+								written,
+								kept,
+								hasMeasure: await machine.exists(`${folder}/${MEASURE_FILE}`),
+								hasChecks: await machine.exists(`${folder}/${CHECKS_FILE}`),
+							});
+						},
+					}),
+					defineTool({
 						name: "autoresearch_experiment_set",
 						description:
 							`Sets the metric, objectives, selection strategy and limits of ${SESSION_PARAMETER}, and turns the loop on. ` +
@@ -324,6 +400,24 @@ export default defineFacet((host) => {
 									};
 								}, context),
 							),
+					}),
+				],
+				sections: [
+					// The session's plan, read from the folder it lives in before every request: the agent has it at the start of
+					// a session and again after compaction, and an edited plan reaches it on the next request.
+					section("autoresearch", async (input, context) => {
+						const folder = await chord(async (ctx) => {
+							const holding = held.value;
+							if (holding === undefined || holding === null) return undefined;
+							const session = await sessionInEffect(holding.here, ctx);
+							if (session === undefined) return undefined;
+							const read = await getThingWith(AutoResearchSessionKind, session, "read", ctx);
+							return plain<SessionConfig>(read.config.value).workDir;
+						}, context);
+						if (folder === undefined || input.env === undefined) return undefined;
+						const read = await input.env.readTextFile(`${folder}/${PROMPT_FILE}`, context);
+						if (!read.ok) return undefined;
+						return planPromptText(folder, read.value);
 					}),
 				],
 			}),

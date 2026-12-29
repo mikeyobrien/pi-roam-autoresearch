@@ -165,7 +165,10 @@ export async function runExperiment(
 
 	const hasMeasureScript = await machine.exists(`${workDir}/${MEASURE_SCRIPT}`);
 	const command = request.command?.trim() || (hasMeasureScript ? `./${MEASURE_SCRIPT}` : "");
-	if (command === "") throw new ExperimentRefused(`no command was given and ${MEASURE_SCRIPT} does not exist`);
+	if (command === "")
+		throw new ExperimentRefused(
+			`no command was given and ${MEASURE_SCRIPT} does not exist: call autoresearch_plan to write it, or pass command`,
+		);
 	if (hasMeasureScript && !isMeasureScriptCommand(command))
 		throw new ExperimentRefused(
 			`${MEASURE_SCRIPT} exists: run it instead of a custom command, or omit command to run ./${MEASURE_SCRIPT}`,

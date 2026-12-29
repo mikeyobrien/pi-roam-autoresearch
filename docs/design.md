@@ -9,10 +9,11 @@
 
 Implemented: the vendored pure engine (`engine/`), the `METRIC` contract, the marginal confidence score and the
 keep/discard/crash/checks_failed verdict, the `mobrienv.autoresearch.session` thing with its server facet and
-read-only projection, the four agent tools (`autoresearch_session_start`, `autoresearch_experiment_set`,
-`autoresearch_experiment`, `autoresearch_status`), and the session dashboard with pause, resume, refresh and clear.
-Tests cover the ported engine, the verdict, an end-to-end attempt in a disposable git repository, the server over real
-logs, the agent's own start of a session, and the page.
+read-only projection, the five agent tools (`autoresearch_session_start`, `autoresearch_plan`,
+`autoresearch_experiment_set`, `autoresearch_experiment`, `autoresearch_status`), the plan's prompt section, and the
+session dashboard with pause, resume, refresh and clear. Tests cover the ported engine, the verdict, an end-to-end
+attempt in a disposable git repository, the server over real logs, the plan's text and bound, the agent's own start of
+a session and its plan, and the page.
 
 **Agent-driven setup (settled).** The person only asks the agent to start AutoResearch: the agent makes the session
 thing in its own session, points it at the folder the session works in (or one it names on This device), sets the
@@ -20,10 +21,17 @@ metric and limits, and turns the loop on, in one call (`autoresearch_session_sta
 that the agent can do through its tools is the agent's to do; the setup sheet in §6 is therefore not a person's form,
 and the dashboard is for following and steering a run.
 
+**The plan (settled).** Upstream's create step is a skill that has the agent write `.auto/prompt.md` and the harness
+before the first attempt. Here `autoresearch_plan` does it: the playbook's headings are upstream's, filled from what
+the agent knows and the session's settings, with `.auto/measure.sh` and `.auto/checks.sh` written when the agent gives
+them and existing files kept unless `replace` is true. `.auto/prompt.md` is read into the agent's context before
+every request (bounded), so the plan is there at the start of a session and again after compaction. No human
+confirmation gate: upstream has none either.
+
 Still open, as documented in `../README.md` ("How it differs from upstream pi-autoresearch"): the session-tree rewind
 mapping (`/tree`, `/fork`, `/resume`), compaction cadence and pause-on-manual-compaction, the before/after hooks, the
-`/autoresearch` command set and terminal shortcuts, the create/finalize/hooks skill files (their guidance is folded
-into the tool namespace instructions) and `finalize.sh` branch grouping, the export dashboard, and the compact
+`/autoresearch` command set and terminal shortcuts, the finalize/hooks skill files and `finalize.sh` branch grouping,
+the `autoresearch/<goal>-<date>` working branch upstream's create skill makes, the export dashboard, and the compact
 composer overlay. The safety decision in §5 is settled: the attempt ref is saved and the code tree reverted without
 `git clean`, so untracked user files are never deleted.
 
@@ -216,7 +224,9 @@ The dashboard uses the same live projection as the compact overlay, so the two n
 7. **Apply:** install this repository's folder source only after the design, parity tests, and safety review are approved.
 
 The bootstrap the port settled on: the session thing's `make` is open to agents, and `autoresearch_session_start` makes
-or reuses it with the session's own folder, so no person makes the thing or picks a folder.
+or reuses it with the session's own folder, so no person makes the thing or picks a folder. `autoresearch_plan` then
+writes the playbook and the harness from what the agent knows, and `.auto/prompt.md` comes back into its context on
+every request.
 
 ## 8. Decisions to settle before coding the host adapter
 

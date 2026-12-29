@@ -9,8 +9,10 @@ matches `plugin()` in `plugin.ts`.
 - `plugin.ts`, `plugin.json` — the manifest and the plugin entry.
 - `contract.ts` — the public contract: the `mobrienv.autoresearch.session` thing, its view, and the tool inputs and
   answers, `autoresearch_session_start`'s included.
-- `server.ts`, `worker.ts`, `runner.ts`, `session-view.ts`, `web.tsx`, `messages.ts` — the server facet, the worker
-  tools, the attempt runner, the page view and their messages.
+- `server.ts`, `worker.ts`, `runner.ts`, `session-view.ts`, `plan.ts`, `web.tsx`, `messages.ts` — the server facet,
+  the worker tools (the plan's prompt section among them), the attempt runner, the page view and their messages.
+- `plan.ts` — the durable plan: upstream's playbook headings (`skills/autoresearch-create/SKILL.md`) composed from
+  what the agent gives and the session's settings, and the bound on what reaches the agent's context.
 - `engine/` — the vendored upstream modules with their MIT notice (`engine/NOTICE.md`, `engine/LICENSE`). Keep the
   provenance and do not edit upstream behaviour without a test that says why.
 - `test/` — the ported engine tests, the verdict tests, the attempt runner, the server, and the dashboard page.
@@ -62,14 +64,17 @@ An install or apply in a running Pi is a deliberate step: do it only when the pe
 A person asks the agent to start AutoResearch; they never make the session thing, pick a folder or fill in a form.
 `autoresearch_session_start` does all of it: it makes the thing in the agent's own session (or reuses the one there),
 takes the folder the session works in unless the agent names another with `folder`, and turns the loop on. The kind's
-`make` is open to agents (`make: { atLeast: editor }`), which it must stay for that to work. Keep any new step a
-person would otherwise do available as a tool call, and keep the dashboard for following and steering a run, not for
-setting one up.
+`make` is open to agents (`make: { atLeast: editor }`), which it must stay for that to work. `autoresearch_plan` then
+writes the plan (`.auto/prompt.md`) and, when the agent gives them, `.auto/measure.sh` and `.auto/checks.sh`; a file
+already there is kept unless `replace` is true, and the plan is read back into the agent's context before every
+request, so it is there at the start and after compaction. Keep any new step a person would otherwise do available as
+a tool call, and keep the dashboard for following and steering a run, not for setting one up.
 
 ## Scope and safety
 
 - This device only: the server facet reads `<folder>/.auto/log.jsonl` on this machine, and the worker runs
-  `.auto/measure.sh`, `.auto/checks.sh` and git in the session's folder.
+  `.auto/measure.sh`, `.auto/checks.sh` and git in the session's folder. The plan tool writes only inside that folder,
+  through the same This-device check the attempt runner makes.
 - Never `git clean`: a revert saves the attempt ref, resets and checks out, but deletes no untracked file.
 - `.auto/log.jsonl` is the single source of truth; the page reads the projection and never edits git or `.auto/`.
 

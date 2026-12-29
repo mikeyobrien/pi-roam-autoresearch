@@ -1,7 +1,8 @@
 // The agent starts AutoResearch by itself, as the person asks: autoresearch_session_start makes this session's
 // AutoResearch session thing, points it at the session's own folder without a person picking one, turns the loop on, and
 // reuses the thing it made when it is called again. The folder it writes is the one the session works in, unless the
-// agent names another.
+// agent names another. autoresearch_plan then writes the plan and the harness the agent gives, keeps what is already
+// there unless told to replace it, and the plan it wrote comes back in its context from .auto/prompt.md.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +11,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import {
+	builtInPlugin,
 	ids,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
@@ -43,6 +45,14 @@ function copyPlugin(): string {
 	return into;
 }
 
+/** The text of the latest tool result the model got. */
+function lastResult(h: TestHarness): string {
+	const results = h.results();
+	const last = results.at(-1);
+	assert.ok(last !== undefined, "the model got a tool result");
+	return last.text;
+}
+
 /** The one JSON object a codemode tool result carries, as the model reads it. */
 function jsonOf(text: string): Record<string, unknown> {
 	return JSON.parse(text.slice(text.indexOf("{"))) as Record<string, unknown>;
@@ -62,7 +72,7 @@ async function start(h: TestHarness, args: Record<string, unknown>): Promise<Rec
 		fauxAssistantMessage([fauxText("Started.")]),
 	]);
 	assert.equal((await h.ask("Start AutoResearch.", context)).status, "done");
-	return jsonOf(h.results()[0]!.text);
+	return jsonOf(lastResult(h));
 }
 
 /** Runs `fn` with a session whose agent works in `location` (none: it works nowhere). */
@@ -73,7 +83,8 @@ async function withSession(
 	const h = await testHarness(
 		t,
 		{
-			plugins: [plugin],
+			// The environments plugin's worker facet is what puts This device in the agent's holding, as it is in a Pi.
+			plugins: [plugin, builtInPlugin("environments")],
 			...(location === undefined
 				? {}
 				: { location: { machine: ids.thing(location.machine), folder: ids.folder(location.folder) } as never }),
@@ -143,7 +154,7 @@ it("reuses the session it started instead of making a second one", async () => {
 			fauxAssistantMessage([fauxText("Started.")]),
 		]);
 		assert.equal((await h.ask("Start AutoResearch.", context)).status, "done");
-		const both = jsonOf(h.results()[0]!.text) as { a: string; b: string };
+		const both = jsonOf(lastResult(h)) as { a: string; b: string };
 		assert.equal(both.a, both.b);
 	});
 });
@@ -162,6 +173,104 @@ it("takes the folder the agent names instead of the session's own", async () => 
 	} finally {
 		fs.rmSync(other, { recursive: true, force: true });
 	}
+});
+
+it("writes the plan and the harness the agent gives, and puts the plan in its context", async () => {
+	const machine = await thisDevice();
+	await withSession({ machine, folder }, async (h) => {
+		h.respond([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("codemode", {
+						code:
+							"const s = await tools.autoresearch_session_start({ name: 'Sorting', metricName: 'total_ms', metricUnit: 'ms' }); " +
+							"return await tools.autoresearch_plan({ session: s.session, objective: 'sort ten thousand rows faster', " +
+							"filesInScope: ['src/sort.ts'], offLimits: ['README.md'], constraints: ['the tests must pass'], " +
+							"measure: 'echo \"METRIC total_ms=12\"', checks: 'exit 0' });",
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxText("Planned.")]),
+		]);
+		assert.equal((await h.ask("Plan it.", context)).status, "done");
+		const plan = jsonOf(lastResult(h));
+		assert.deepEqual([...(plan.written as string[])].sort(), [
+			".auto/checks.sh",
+			".auto/measure.sh",
+			".auto/prompt.md",
+		]);
+		assert.deepEqual(plan.kept, []);
+		assert.equal(plan.hasMeasure, true);
+		assert.equal(plan.hasChecks, true);
+
+		const prompt = fs.readFileSync(path.join(folder, ".auto/prompt.md"), "utf8");
+		assert.match(prompt, /## Objective\nsort ten thousand rows faster/);
+		assert.match(prompt, /- \*\*total_ms\*\* \(ms\), lower is better/);
+		assert.match(prompt, /## Files in Scope\n- src\/sort\.ts/);
+		assert.match(prompt, /## Off Limits\n- README\.md/);
+		assert.match(prompt, /## Constraints\n- the tests must pass/);
+		assert.match(fs.readFileSync(path.join(folder, ".auto/measure.sh"), "utf8"), /METRIC total_ms=12/);
+		assert.ok(
+			(fs.statSync(path.join(folder, ".auto/measure.sh")).mode & 0o111) !== 0,
+			"the benchmark script the plan wrote is executable",
+		);
+
+		// The next request carries the plan it wrote.
+		h.respond([fauxAssistantMessage([fauxText("The plan is the sort benchmark.")])]);
+		assert.equal((await h.ask("What is the plan?", context)).status, "done");
+		const section = h.sections().get("autoresearch") ?? "";
+		assert.match(section, /AutoResearch plan/);
+		assert.match(section, /sort ten thousand rows faster/);
+	});
+});
+
+it("keeps the plan and the harness it already has, and rewrites them only when told to", async () => {
+	const machine = await thisDevice();
+	await withSession({ machine, folder }, async (h) => {
+		h.respond([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("codemode", {
+						code:
+							"const s = await tools.autoresearch_session_start({ name: 'Sorting', metricName: 'total_ms' }); " +
+							"await tools.autoresearch_plan({ session: s.session, objective: 'first objective', filesInScope: ['src/sort.ts'], " +
+							"measure: 'echo \"METRIC total_ms=1\"' }); " +
+							"return await tools.autoresearch_plan({ session: s.session, objective: 'second objective', " +
+							"filesInScope: ['src/sort.ts'], measure: 'echo \"METRIC total_ms=2\"' });",
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxText("Planned.")]),
+		]);
+		assert.equal((await h.ask("Plan it twice.", context)).status, "done");
+		const again = jsonOf(lastResult(h));
+		assert.deepEqual(again.written, []);
+		assert.deepEqual([...(again.kept as string[])].sort(), [".auto/measure.sh", ".auto/prompt.md"]);
+		assert.match(fs.readFileSync(path.join(folder, ".auto/prompt.md"), "utf8"), /first objective/);
+		assert.match(fs.readFileSync(path.join(folder, ".auto/measure.sh"), "utf8"), /METRIC total_ms=1/);
+
+		// Told to replace, it rewrites the plan.
+		h.respond([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("codemode", {
+						code:
+							"const s = await tools.autoresearch_session_start({ name: 'Sorting', metricName: 'total_ms' }); " +
+							"return await tools.autoresearch_plan({ session: s.session, objective: 'replaced objective', " +
+							"filesInScope: ['src/sort.ts'], replace: true });",
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxText("Replaced.")]),
+		]);
+		assert.equal((await h.ask("Replace the plan.", context)).status, "done");
+		const replaced = jsonOf(lastResult(h));
+		assert.deepEqual(replaced.written, [".auto/prompt.md"]);
+		assert.match(fs.readFileSync(path.join(folder, ".auto/prompt.md"), "utf8"), /replaced objective/);
+	});
 });
 
 it("asks for a folder when the session works nowhere", async () => {

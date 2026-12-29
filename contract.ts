@@ -341,6 +341,68 @@ export type SessionStartAnswer =
 	| { session: SessionThingId; folder: string; config: SessionConfig; mode: Mode; projection: Projection }
 	| { error: string };
 
+/** What `autoresearch_plan` takes: the durable plan, and the benchmark harness when the agent gives one. */
+export const PlanInput = obj({
+	session: SessionThingId,
+	/** What is being optimized, in a sentence: the workload and the goal. */
+	objective: described(str({ min: 1, max: 2000 }), "What is being optimized: the workload and the goal."),
+	/** Every file the agent may modify. */
+	filesInScope: described(
+		arr(str({ min: 1, max: 500 }), { max: 100 }),
+		"Every file the agent may modify, one per entry.",
+	),
+	/** What must not be touched. */
+	offLimits: opt(described(arr(str({ min: 1, max: 500 }), { max: 100 }), "What must not be touched.")),
+	/** Hard rules the loop must keep: tests pass, precision kept, no benchmark overfitting. */
+	constraints: opt(described(arr(str({ min: 1, max: 500 }), { max: 100 }), "Hard rules the loop must keep.")),
+	/** What has been tried so far: wins, insights, dead ends. */
+	tried: opt(described(str({ max: 4000 }), "What has been tried so far.")),
+	/** The benchmark script, written to `.auto/measure.sh`; left out, an existing one is kept as it is. */
+	measure: opt(
+		described(
+			str({ max: 65536 }),
+			"The benchmark script's text, written to .auto/measure.sh; it must print a METRIC line for each metric.",
+		),
+	),
+	/** The correctness gate, written to `.auto/checks.sh`; left out, an existing one is kept as it is. */
+	checks: opt(
+		described(str({ max: 65536 }), "The correctness gate's text, written to .auto/checks.sh; it must exit 0."),
+	),
+	/** Rewrite files that are already there; left out, they are kept as they are. */
+	replace: opt(described(bool(), "Rewrite .auto/prompt.md, .auto/measure.sh and .auto/checks.sh when they exist.")),
+});
+export type PlanInput = {
+	session: SessionThingId;
+	objective: string;
+	filesInScope: string[];
+	offLimits?: string[];
+	constraints?: string[];
+	tried?: string;
+	measure?: string;
+	checks?: string;
+	replace?: boolean;
+};
+
+/** What `autoresearch_plan` answers: what it wrote, what it kept, and whether a harness is there; or why not. */
+export const PlanAnswer = union([
+	obj({
+		/** The folder the plan and the harness live in. */
+		folder: str({ min: 1, max: 4096 }),
+		/** The files this call wrote, relative to the folder. */
+		written: arr(str({ max: 200 }), { max: 8 }),
+		/** The files this call left as they were, because they were already there. */
+		kept: arr(str({ max: 200 }), { max: 8 }),
+		/** Whether the session has a benchmark script to run. */
+		hasMeasure: bool(),
+		/** Whether the session has a correctness gate. */
+		hasChecks: bool(),
+	}),
+	obj({ error: str({ min: 1, max: 2000 }) }),
+]);
+export type PlanAnswer =
+	| { folder: string; written: string[]; kept: string[]; hasMeasure: boolean; hasChecks: boolean }
+	| { error: string };
+
 /** What `autoresearch_experiment_set` takes: the session's metric, objectives and limits. */
 export const ExperimentSetInput = obj({
 	session: SessionThingId,

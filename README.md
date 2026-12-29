@@ -13,6 +13,12 @@ needed and nothing is read from `~/.pi/agent`.
   **AutoResearch session** thing (or reuses the one the session already has), points it at the folder the session
   works in — or at `folder` when the agent names another on This device — sets the metric and limits, and turns the
   loop on. Nothing is set up by hand: a person asks the agent to start AutoResearch, and the agent does the rest.
+- **`autoresearch_plan`** — writes the session's durable plan, `.auto/prompt.md`, from what the agent knows and the
+  session's settings: objective, metrics, how to run, files in scope, off limits, constraints, what's been tried. Given
+  `measure` and `checks`, it writes the benchmark (`.auto/measure.sh`) and the correctness gate (`.auto/checks.sh`) as
+  well. A file already there is kept as it is unless `replace` is true. The plan is read back into the agent's context
+  from `.auto/prompt.md` before every request, so the agent has it at the start of a session and again after
+  compaction.
 - **`autoresearch_experiment_set`** — sets the session's primary metric, its unit and direction, two or more objectives
   (weighted geo-mean knee, or the full Pareto frontier), the regression floor, the experiment limit and the time goal,
   and turns the loop on. The settings are appended to `.auto/log.jsonl` as a `config` entry, so the log says which
@@ -54,16 +60,21 @@ Once it is applied, a session works like this:
 1. A person asks the agent to start AutoResearch, saying what to optimize. They make no thing and pick no folder.
 2. The agent calls `autoresearch_session_start` with the metric and objectives: that makes this session's AutoResearch
    session thing, pointed at the folder the session works in (or at the `folder` the agent names instead), and turns
-   the loop on. It shows the thing to the person with `open`, then calls `autoresearch_experiment` once per attempt and
-   `autoresearch_status` to read where it stands. Calling start again reuses the session it made.
-3. The person follows the run from the session's dashboard and pauses, resumes or clears the loop.
+   the loop on. It shows the thing to the person with `open`.
+3. Before the first attempt the agent calls `autoresearch_plan`: the plan (`.auto/prompt.md`) records the objective, the
+   files in scope, what is off limits and the constraints, and the benchmark (`.auto/measure.sh`) and its checks
+   (`.auto/checks.sh`) are written when it gives them. The plan then comes back in the agent's context from the file.
+   It calls `autoresearch_experiment` once per attempt and `autoresearch_status` to read where it stands. Calling start
+   again reuses the session it made; calling plan again keeps the files that are there.
+4. The person follows the run from the session's dashboard and pauses, resumes or clears the loop.
 
 **Agent-driven setup.** Whenever the agent can do a step through its tools, the plugin makes it the agent's to do: no
 person has to make the thing, choose a folder or fill in a form. The dashboard is for following and steering a run the
 agent started, not for setting one up.
 
 `.auto/` keeps upstream's layout: `prompt.md`, `measure.sh`, `checks.sh`, `log.jsonl`, `config.json`, `hooks/`. The
-plugin adds `.auto/logs/run-<n>.log`, the complete output of each attempt, which is never committed.
+plugin writes `prompt.md` through `autoresearch_plan` and adds `.auto/logs/run-<n>.log`, the complete output of each
+attempt, which is never committed.
 
 ## Limits and safety
 
@@ -78,7 +89,11 @@ plugin adds `.auto/logs/run-<n>.log`, the complete output of each attempt, which
   in, or the one the agent named at the start.
 - **Benchmark output is untrusted data.** `METRIC` names are bounded and prototype keys are refused; values must be
   finite; a missing or zero required metric is reported as a format problem without logging or touching git.
-- **Bounded answers.** Full output stays in `.auto/logs/`; the model and the page get the last 10 lines or 4 KB.
+- **Bounded answers.** Full output stays in `.auto/logs/`; the model and the page get the last 10 lines or 4 KB. The
+  plan reaches the context up to 16 KB, and says how much of `.auto/prompt.md` was left out.
+- **The plan is a file, not a switch.** `autoresearch_plan` writes `.auto/prompt.md`, `.auto/measure.sh` and
+  `.auto/checks.sh` and never touches another file; a file already there is kept unless the agent says `replace`. A
+  benchmark script is written executable, and nothing is run until the agent calls `autoresearch_experiment`.
 - **The page never edits git or `.auto/`.** It reads the projection and calls the session's own methods.
 
 ## How it differs from upstream pi-autoresearch
@@ -87,12 +102,13 @@ plugin adds `.auto/logs/run-<n>.log`, the complete output of each attempt, which
 |---|---|
 | A terminal-Pi extension (`ExtensionAPI`, TUI widget, `pi.exec`, `pi.appendEntry`) | Pi Roam facets: a session thing and its server, worker tools, and a page view |
 | `/autoresearch …` terminal commands and keybindings | The session's dashboard actions (pause, resume, refresh, clear) and the agent tools; no `/autoresearch` command and no terminal shortcuts |
-| `/autoresearch create` writes `.auto/` into the working directory of the terminal Pi | `autoresearch_session_start` makes the session thing, points it at the session's folder (or the `folder` the agent names) and turns the loop on: the agent starts everything, and a person sets nothing up |
+| `/autoresearch create` writes `.auto/` into the working directory of the terminal Pi | `autoresearch_session_start` makes the session thing, points it at the session's folder (or the `folder` the agent names) and turns the loop on; `autoresearch_plan` writes the playbook and the harness: the agent starts everything, and a person sets nothing up |
 | Session-tree entries with `/tree`, `/fork`, `/resume` rewinds | The log is the single source of truth (`.auto/log.jsonl`); there is no session-tree rewind |
 | The experiment loop continues itself until a limit | The agent runs each attempt itself; the limit (`maxIterations`) and pause/resume still stop it |
 | Compaction cadence and pause-on-manual-compaction | Not ported: no automatic compaction of the conversation and no summary injection |
 | `hooks/before.sh` and `hooks/after.sh` with steering | Not ported |
-| `skills/autoresearch-create`, `-finalize`, `-hooks` | Their guidance is folded into the tool namespace instructions; no skill files, and `finalize.sh` branch grouping is not ported |
+| `skills/autoresearch-create` | Its playbook and harness are `autoresearch_plan` and the tool namespace instructions: no skill file, and no `autoresearch/<goal>-<date>` branch is made for the agent |
+| `skills/autoresearch-finalize`, `-hooks` | No skill files; `finalize.sh` branch grouping and the hooks are not ported |
 | `/autoresearch export` HTTP dashboard and the fullscreen TUI dashboard | The session's page dashboard over the same projection; no export server |
 | `restoreLastKeptCode` runs `git clean -fdq` | Kept off by default (see Limits) |
 
@@ -115,8 +131,8 @@ one it does not find by itself).
 
 Tests: the ported engine tests (`test/pareto`, `projection`, `timing`, `tips`, `paths`, `loop`, `jsonl`), the verdict and
 `METRIC` contract (`test/verdict`), an end-to-end attempt in a disposable git repository (`test/runner`), the session
-server over real logs (`test/server`, `test/session-view`), the agent's own start of a session with its folder
-(`test/start`), and the dashboard page (`test/dashboard`).
+server over real logs (`test/server`, `test/session-view`), the plan's text and its bound (`test/plan`), the agent's
+own start of a session with its folder and its plan (`test/start`), and the dashboard page (`test/dashboard`).
 
 `test/start` builds the plugin from a temporary copy of its source. Chord's build takes `@earendil-works/pi-roam` from
 the plugin's own `node_modules` to copy the built-in contracts the worker facet imports
