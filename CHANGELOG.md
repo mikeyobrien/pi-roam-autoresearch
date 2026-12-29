@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Changed
+
+- The repository is now `pi-roam-autoresearch` (folder `/home/mobrienv/Projects/pi-roam-autoresearch`, npm name
+  `pi-roam-autoresearch`). The Pi Roam plugin id `mobrienv.autoresearch` and the thing kind
+  `mobrienv.autoresearch.session` are unchanged, so existing session things, the live install and the dashboard keep
+  working.
+
 ### Fixed
 
 - The baseline's spread no longer poisons the segment: the noise floor is the run's own spread and the median of the

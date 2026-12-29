@@ -1,8 +1,10 @@
-# AUTORESEARCH
+# PI-ROAM-AUTORESEARCH
 
 A Pi Roam plugin: the port of the `pi-autoresearch` 2.4.0 engine with native experiment controls. This repository is
 the plugin itself — the repository root is the folder Pi Roam loads, and the manifest name `mobrienv.autoresearch`
-matches `plugin()` in `plugin.ts`.
+matches `plugin()` in `plugin.ts`. The repository is `pi-roam-autoresearch`; the plugin id `mobrienv.autoresearch`
+and the thing kind `mobrienv.autoresearch.session` are unchanged, so existing session things, the live install and the
+dashboard keep working.
 
 ## Layout
 
@@ -53,7 +55,7 @@ Pi Roam watches a folder source; edits are pending until **Apply** on the Plugin
 Dependency changes need a fresh `npm install --ignore-scripts` first.
 
 ```sh
-~/.local/bin/pi-roam plugin install /home/mobrienv/Projects/autoresearch --yes
+~/.local/bin/pi-roam plugin install /home/mobrienv/Projects/pi-roam-autoresearch --yes
 ~/.local/bin/pi-roam apply
 ```
 

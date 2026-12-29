@@ -44,7 +44,7 @@ needed and nothing is read from `~/.pi/agent`.
 This repository is the plugin itself: the repository root is the folder Pi Roam loads.
 
 ```sh
-cd /home/mobrienv/Projects/autoresearch
+cd /home/mobrienv/Projects/pi-roam-autoresearch
 npm install --ignore-scripts
 npm run check
 npm test
@@ -54,7 +54,7 @@ npm run test:page
 Install the folder source in a running Pi and roll it out (a deliberate step, not part of the build):
 
 ```sh
-~/.local/bin/pi-roam plugin install /home/mobrienv/Projects/autoresearch --yes
+~/.local/bin/pi-roam plugin install /home/mobrienv/Projects/pi-roam-autoresearch --yes
 ~/.local/bin/pi-roam apply
 ```
 

@@ -1,5 +1,5 @@
 {
-	"name": "mobrienv-autoresearch",
+	"name": "pi-roam-autoresearch",
 	"version": "0.1.0",
 	"description": "Port the full pi-autoresearch engine into Pi Roam with native experiment controls.",
 	"keywords": [
