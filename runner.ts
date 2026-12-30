@@ -197,8 +197,8 @@ export async function runExperiment(
 
 	// A keep is a commit: without a repository and an author identity there is none to make, and a run that cannot be
 	// committed must not be logged as one. Said up front, before the benchmark runs.
-	const gitProblem = await gitCommitProblem(git, workDir);
-	if (gitProblem !== undefined) throw new ExperimentRefused(`${gitProblem} Nothing was run or logged.`);
+	const gitCheck = await gitCommitProblem(git, workDir);
+	if (gitCheck.problem !== undefined) throw new ExperimentRefused(`${gitCheck.problem} Nothing was run or logged.`);
 
 	const timeoutMs = (request.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000;
 	const startedAt = machine.now();
@@ -348,7 +348,8 @@ export async function runExperiment(
 				gitSummary += ` (pruned dominated: ${verdict.dominatedRuns.map((n) => `#${n}`).join(", ")})`;
 		}
 	} else {
-		commit = await headSha({ cwd: workDir, timeout: GIT_TIMEOUT_MS });
+		// The revert does not move HEAD, so the sha the check read before the benchmark is the one the log records.
+		commit = gitCheck.head !== "" ? gitCheck.head : await headSha({ cwd: workDir, timeout: GIT_TIMEOUT_MS });
 	}
 
 	const results: ReconstructedRun[] = [
@@ -496,11 +497,22 @@ export async function runExperiment(
  * `undefined` when git can commit. Checked before the benchmark runs, so a run whose keep could not be committed is
  * never started, and a commit that fails is never logged as a keep.
  */
-async function gitCommitProblem(git: Exec, workDir: string): Promise<string | undefined> {
+async function gitCommitProblem(git: Exec, workDir: string): Promise<{ problem?: string; head: string }> {
 	const options = { cwd: workDir, timeout: GIT_TIMEOUT_MS };
-	const repo = await git("git", ["rev-parse", "--git-dir"], options);
-	if (repo.code !== 0)
-		return "this folder is not a git repository: a keep is a commit, so work in a git repository (or git init it)";
+	// One spawn answers both "is this a repository" and "which commit is HEAD on": rev-parse prints the git dir and,
+	// when HEAD names a commit, its abbreviated sha. An unborn HEAD fails the whole probe, so that case asks again.
+	const probe = await git("git", ["rev-parse", "--git-dir", "--short=7", "HEAD"], options);
+	if (probe.code !== 0) {
+		const repo = await git("git", ["rev-parse", "--git-dir"], options);
+		if (repo.code !== 0)
+			return {
+				head: "",
+				problem:
+					"this folder is not a git repository: a keep is a commit, so work in a git repository (or git init it)",
+			};
+	}
+	const lines = probe.stdout.split("\n");
+	const head = probe.code === 0 ? (lines[1] ?? "").trim() : "";
 	// One `git config --get-regexp` answers both keys: the same sources, the same last value, one spawn.
 	const read = await git("git", ["config", "--get-regexp", "^user\\.(name|email)$"], options);
 	const found = new Map<string, string>();
@@ -512,9 +524,12 @@ async function gitCommitProblem(git: Exec, workDir: string): Promise<string | un
 	const missing = ["user.name", "user.email"].filter((key) => (found.get(key) ?? "") === "");
 	if (missing.length > 0) {
 		const set = missing.map((key) => `git config ${key} "<yours>"`).join(" and ");
-		return `git has no ${missing.join(" or ")} to author the keep's commit: set ${set} in this repository`;
+		return {
+			head,
+			problem: `git has no ${missing.join(" or ")} to author the keep's commit: set ${set} in this repository`,
+		};
 	}
-	return undefined;
+	return { head: head.length >= 7 ? head.slice(0, 7) : "" };
 }
 
 function trailingNonKeep(results: readonly ReconstructedRun[], segment: number): number {
