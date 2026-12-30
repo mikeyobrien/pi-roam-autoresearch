@@ -329,8 +329,12 @@ export async function runExperiment(
 				throw new ExperimentRefused(
 					`git commit failed, so this keep was not logged: ${committed.stdout.trim().slice(0, 300)} The change is staged; fix git and run the experiment again.`,
 				);
-			gitSummary += `\n📝 Git: committed — ${committed.stdout.split("\n")[0] ?? ""}`;
-			commit = await headSha(options);
+			const first = committed.stdout.split("\n")[0] ?? "";
+			gitSummary += `\n📝 Git: committed — ${first}`;
+			// git prints the new commit's abbreviated sha in its first line ("[branch sha] subject"), so the sha the
+			// log records comes from there instead of from a second spawn; a line it cannot read falls back to one.
+			const shown = /^\[[^\]]*?\s([0-9a-f]{7,40})\]/.exec(first);
+			commit = shown === null ? await headSha(options) : shown[1].slice(0, 7);
 		}
 		if (verdict.frontierBranch !== undefined) {
 			const branch = await git("git", ["branch", "-f", verdict.frontierBranch, "HEAD"], options);
