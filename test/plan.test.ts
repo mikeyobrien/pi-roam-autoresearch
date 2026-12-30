@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { it } from "node:test";
 import type { SessionConfig } from "../contract.ts";
-import { PROMPT_FILE, planPromptText, renderPlan } from "../plan.ts";
+import { PROMPT_FILE, planPromptText, renderPlan, startPrompt } from "../plan.ts";
 import { ExperimentRefused, type MachineRunner, runExperiment } from "../runner.ts";
 
 const CONFIG: SessionConfig = {
@@ -69,6 +69,28 @@ it("names the secondary metrics it watches beside the primary one", () => {
 	});
 	assert.match(text, /- \*\*Secondary\*\*: gpu_ms \(ms\) lower is better, peak_mb lower is better/);
 	assert.match(text, /independent tradeoff monitors/);
+});
+
+it("says in the chat what to optimize, where, and what the agent is to do next", () => {
+	const prompt = startPrompt(
+		{
+			...CONFIG,
+			workDir: "/home/mobrienv/Projects/x",
+			name: "Sorting",
+			metricName: "view_ms",
+			metricUnit: "ms",
+			maxIterations: 8,
+		},
+		[{ name: "gpu_ms", unit: "ms", direction: "lower" }],
+	);
+	assert.match(
+		prompt,
+		/Start AutoResearch in \/home\/mobrienv\/Projects\/x — Sorting: measure view_ms in ms, lower is better/,
+	);
+	assert.match(prompt, /Stop after 8 experiments in this segment/);
+	assert.match(prompt, /Also watch gpu_ms \(ms\) \(lower is better\)/);
+	assert.match(prompt, /autoresearch_plan/);
+	assert.match(prompt, /autoresearch_experiment/);
 });
 
 it("says the first attempt changes nothing, so it is the baseline", () => {

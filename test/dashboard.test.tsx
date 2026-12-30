@@ -39,6 +39,43 @@ it("draws the session, pauses and resumes the loop", async () => {
 	);
 });
 
+it("starts from the form on a thing that has no folder yet", async () => {
+	// A folder that is on this device, as the server checks (the page has no filesystem of its own).
+	const folder = "/tmp";
+	const page = await componentPage({ as: "participant" });
+	// A person made this with "+ New": no folder, the default settings.
+	const session = await page.make(AutoResearchSessionKind, { name: "AutoResearch session", input: {} });
+	page.show(session, SessionView);
+	await page.loaded();
+	await waitFor(() => assert.ok(document.querySelector("[data-autoresearch-setup]")));
+	assert.ok(
+		document.querySelector("[data-autoresearch-setup]")?.textContent?.includes("Start research"),
+		"the setup form names the action",
+	);
+	assert.equal(document.querySelector("[data-autoresearch-primary]"), null, "no metric card before a folder is set");
+
+	const field = (name: string) => {
+		const input = document.querySelector(`[data-autoresearch-field="${name}"]`);
+		assert.ok(input !== null, `the ${name} field`);
+		return input;
+	};
+	await page.user.type(field("folder"), folder);
+	await page.user.type(field("name"), "Sorting");
+	await page.user.type(field("metric"), "view_ms");
+	await page.user.type(field("unit"), "ms");
+	await page.user.click(await page.screen.findByRole("button", { name: "Start research" }));
+
+	await waitFor(() => assert.ok(document.querySelector("[data-autoresearch-primary]")));
+	assert.match(document.querySelector("[data-autoresearch-folder]")?.textContent ?? "", /^Folder: \/tmp$/);
+	assert.equal(document.querySelector("[data-autoresearch-setup]"), null, "the form gives way to the dashboard");
+	await waitFor(() =>
+		assert.equal(
+			document.querySelector("[data-autoresearch-mode]")?.getAttribute("data-autoresearch-mode"),
+			"on",
+			"starting turns the loop on",
+		),
+	);
+});
 it("keeps Control away from a reader who has only Read", async () => {
 	const page = await componentPage({ as: "participant" });
 	const session = await page.make(AutoResearchSessionKind, {

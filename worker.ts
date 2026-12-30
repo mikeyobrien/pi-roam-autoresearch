@@ -80,7 +80,8 @@ const INSTRUCTIONS = [
 	"A person asks you to start AutoResearch: nothing is set up by hand, and you never ask them to make a thing or pick a folder.",
 	"Call autoresearch_session_start first: it makes this session's AutoResearch session thing for the folder (or reuses the one",
 	"that already works in that folder; another folder gets its own thing), points it at the session's own folder unless you pass",
-	"folder, sets the primary metric, the objectives and the limits, and turns the loop on.",
+	"folder, sets the primary metric, the objectives and the limits, and turns the loop on. A session thing here that has no",
+	"folder yet (one a person made) is adopted: the id it answers is that thing, so always use the id it answers.",
 	`Then show that thing to the person with ${OPEN}, and tell them what it is measuring and where.`,
 	"Before the first experiment, call autoresearch_plan: it writes the session's plan (.auto/prompt.md: objective, metrics,",
 	"how to run, files in scope, off limits, constraints, and the secondary metrics you name) and, when you give them, the",
@@ -104,32 +105,53 @@ const INSTRUCTIONS = [
  * The AutoResearch session thing already in effect in this session, or `undefined` when it has none: the last row of
  * the session's things list of this kind that is not hidden there. One look, then let go.
  */
+/** One session thing in scope: its id, and whether it lives in this session (`here`) or above it. */
+type SessionCandidate = { id: SessionThingId; here: boolean };
+
 async function sessionsInEffect(
 	here: Reference<typeof Workspace>,
 	ctx: Ctx<PiRoamPrincipal>,
-): Promise<SessionThingId[]> {
+): Promise<SessionCandidate[]> {
 	const at = here.info.value.workspace;
 	const things = await ctx.get(ThingsList, { workspace: at, kind: AutoResearchSessionKind.name, from: "" });
 	const listed = await things.list.watch(ctx);
-	const ids = listed.value.rows.filter((row) => !row.hidden).map((row) => row.thing as SessionThingId);
+	const candidates = listed.value.rows
+		.filter((row) => !row.hidden)
+		.map((row) => ({ id: row.thing as SessionThingId, here: row.from === null }));
 	await listed.stop();
-	return ids;
+	return candidates;
 }
 
 /**
- * The session thing of this session that works in `folder`, or `undefined` when it has none: a session thing holds one
- * folder, and a different folder gets one of its own, so a session's log is never re-pointed out from under it.
+ * The session thing `autoresearch_session_start` uses for `folder`, in this order:
+ *
+ * 1. one here that already works in `folder` — reused;
+ * 2. one here that was never given a folder (a thing a person made, with the default settings) — adopted, so the
+ *    thing the person is looking at becomes the session the agent works in instead of an empty one beside it;
+ * 3. one from above that works in `folder` — reused;
+ * 4. `undefined`, and the caller makes a new thing here.
+ *
+ * A session thing that holds another folder is never re-pointed: a different folder gets a thing of its own.
  */
 async function sessionForFolder(
 	here: Reference<typeof Workspace>,
 	folder: string,
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<SessionThingId | undefined> {
-	for (const id of await sessionsInEffect(here, ctx)) {
-		const read = await getThingWith(AutoResearchSessionKind, id, "read", ctx);
-		if (plain<SessionConfig>(read.config.value).workDir === folder) return id;
+	let adopt: SessionThingId | undefined;
+	let above: SessionThingId | undefined;
+	for (const candidate of await sessionsInEffect(here, ctx)) {
+		const read = await getThingWith(AutoResearchSessionKind, candidate.id, "read", ctx);
+		const workDir = plain<SessionConfig>(read.config.value).workDir;
+		if (workDir === folder) {
+			if (candidate.here) return candidate.id;
+			above ??= candidate.id;
+			continue;
+		}
+		// Rows come nearest last, so the last empty thing here is the newest one: that is the one to adopt.
+		if (candidate.here && workDir === undefined) adopt = candidate.id;
 	}
-	return undefined;
+	return adopt ?? above;
 }
 
 export default defineFacet((host) => {
@@ -442,8 +464,8 @@ export default defineFacet((host) => {
 						const folder = await chord(async (ctx) => {
 							const holding = held.value;
 							if (holding === undefined || holding === null) return undefined;
-							const ids = await sessionsInEffect(holding.here, ctx);
-							if (ids.length === 0) return undefined;
+							const candidates = await sessionsInEffect(holding.here, ctx);
+							if (candidates.length === 0) return undefined;
 							// The session thing of the folder this request works in, else the newest one this session has.
 							const open = harness.value;
 							const where =
@@ -451,8 +473,8 @@ export default defineFacet((host) => {
 									? undefined
 									: await open.location(conversationKey(input.conversationId), context);
 							let newest: string | undefined;
-							for (const id of ids) {
-								const read = await getThingWith(AutoResearchSessionKind, id, "read", ctx);
+							for (const candidate of candidates) {
+								const read = await getThingWith(AutoResearchSessionKind, candidate.id, "read", ctx);
 								const workDir = plain<SessionConfig>(read.config.value).workDir;
 								if (workDir === undefined) continue;
 								newest = workDir;

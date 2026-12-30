@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Added
+
+- A person's explicit start from the session thing's page: a form for the folder on This device, the objective, the
+  primary metric, its unit and direction, an optional experiment limit and optional secondary metrics. "Start research"
+  configures the thing (same configure path and checks as the tools, plus a check that the folder is on this device)
+  and puts a short message in the session's chat asking the agent to write the plan and the benchmark and run the
+  attempts. The agent-driven `autoresearch_session_start` path stays as it is.
+- `autoresearch_session_start` adopts a session thing of this session that has no folder yet (a thing a person made),
+  so the thing the person is looking at becomes the session the agent works in; a thing holding another folder is
+  never re-pointed.
+- A session thing with no folder shows the start form instead of the default settings as if the session had a metric.
+
 ### Changed
 
 - The repository is now `pi-roam-autoresearch` (folder `/home/mobrienv/Projects/pi-roam-autoresearch`, npm name

@@ -14,6 +14,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import {
 	builtInPlugin,
 	ids,
+	owner,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
@@ -22,6 +23,7 @@ import {
 	thingsStore,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { AutoResearchSessionKind } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -370,6 +372,61 @@ it("gives another folder its own session thing instead of re-pointing the first"
 			assert.equal(first.includes("second_ms"), false);
 			const second = fs.readFileSync(path.join(other, ".auto/log.jsonl"), "utf8");
 			assert.match(second, /"metricName":"second_ms"/);
+		});
+	} finally {
+		fs.rmSync(other, { recursive: true, force: true });
+	}
+});
+
+it("adopts the person's empty session thing here instead of making a second one", async () => {
+	const machine = await thisDevice();
+	await withSession({ machine, folder }, async (h) => {
+		const store = await thingsStore(t.host, context);
+		const who = await owner(t, context);
+		// A person made one with "+ New": it holds no folder and the default settings.
+		const empty = await store.make(
+			{
+				kind: AutoResearchSessionKind.name,
+				workspace: h.workspace,
+				name: "AutoResearch session",
+				input: {},
+				by: { kind: "person", person: who.person },
+			},
+			context,
+		);
+		const started = await start(h, { name: "Sorting", metricName: "total_ms", metricUnit: "ms" });
+		assert.equal(started.session, empty, "the thing the person made is the session");
+		assert.equal(started.folder, folder);
+		assert.equal(started.mode, "on");
+		assert.equal((started.config as { workDir?: string }).workDir, folder);
+		assert.equal((started.projection as { ready?: boolean }).ready, true, "the projection reads the folder's log");
+	});
+});
+
+it("makes a new thing for another folder and never re-points the one that holds the first", async () => {
+	const machine = await thisDevice();
+	const other = fs.mkdtempSync(path.join(tmpdir(), "autoresearch-other-"));
+	try {
+		await withSession({ machine, folder }, async (h) => {
+			const store = await thingsStore(t.host, context);
+			const who = await owner(t, context);
+			const empty = await store.make(
+				{
+					kind: AutoResearchSessionKind.name,
+					workspace: h.workspace,
+					name: "AutoResearch session",
+					input: {},
+					by: { kind: "person", person: who.person },
+				},
+				context,
+			);
+			const first = await start(h, { name: "First", metricName: "first_ms" });
+			assert.equal(first.session, empty, "the empty thing is adopted for the first folder");
+			const second = await start(h, { name: "Second", metricName: "second_ms", folder: other });
+			assert.notEqual(second.session, first.session, "another folder gets a thing of its own");
+			assert.equal(second.folder, other);
+			assert.match(fs.readFileSync(path.join(folder, ".auto/log.jsonl"), "utf8"), /"metricName":"first_ms"/);
+			assert.match(fs.readFileSync(path.join(other, ".auto/log.jsonl"), "utf8"), /"metricName":"second_ms"/);
 		});
 	} finally {
 		fs.rmSync(other, { recursive: true, force: true });

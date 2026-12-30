@@ -226,6 +226,46 @@ export type Projection = {
 /** A research session's dashboard (`mobrienv.autoresearch.session`). */
 export const SessionView = autoresearchPlugin.view("dashboard");
 
+/** A metric watched beside the primary one: a tradeoff monitor, never a keep on its own. */
+export const SecondaryMetric = obj({
+	name: MetricName,
+	unit: opt(MetricUnit),
+	direction: Direction,
+});
+
+/** What the page's `start` method takes: the folder, the objective, the metric and the limits a person sets. */
+export const StartInput = obj({
+	/** The folder on This device holding the project and its git repository. */
+	workDir: WorkDir,
+	/** What is being optimized, in a sentence: the session's name. */
+	name: str({ min: 1, max: 120 }),
+	/** The primary metric's name, as the benchmark's METRIC line prints it. */
+	metricName: MetricName,
+	metricUnit: opt(MetricUnit),
+	direction: opt(Direction),
+	/** Experiments in this segment before the loop stops itself. */
+	maxIterations: opt(int({ min: 1, max: 100000 })),
+	/** Metrics to watch beside the primary one, named in the plan the agent writes. */
+	secondaryMetrics: opt(arr(SecondaryMetric, { max: 8 })),
+});
+export type StartInput = {
+	workDir: string;
+	name: string;
+	metricName: string;
+	metricUnit?: string;
+	direction?: Direction;
+	maxIterations?: number;
+	secondaryMetrics?: { name: string; unit?: string; direction: Direction }[];
+};
+
+/** What the page's `start` method answers: the saved settings, and the message the page puts in the chat. */
+export const StartAnswer = obj({
+	config: SessionConfig,
+	/** The message for the session's chat: what to optimize, where, and what the agent is to do next. */
+	prompt: str({ min: 1, max: 4000 }),
+});
+export type StartAnswer = { config: SessionConfig; prompt: string };
+
 /**
  * One AutoResearch session: a folder on This device, its `.auto/` files and its git repository. Run gives the
  * settings, the mode and the read-only projection; Control pauses, resumes, clears and re-reads the log; Edit sets the
@@ -248,6 +288,11 @@ export const AutoResearchSessionKind = autoresearchPlugin.thing("session", {
 	methods: {
 		/** Changes only the fields given and answers the complete saved settings. */
 		configure: method(SessionConfigChange, SessionConfig),
+		/**
+		 * A person's explicit start from the thing's page: sets the folder, the objective and the metric, checks the
+		 * folder is on This device, turns the loop on, and answers the message to put in the chat for the agent.
+		 */
+		start: method(StartInput, StartAnswer),
 		/** Stops the loop without deleting history. */
 		pause: method(obj({}), Mode),
 		/** Turns the loop back on for a session that already has settings. */
@@ -273,7 +318,7 @@ export const AutoResearchSessionKind = autoresearchPlugin.thing("session", {
 		},
 		control: {
 			label: messages.message("tickControl"),
-			gives: ["read", "configure", "pause", "resume", "clear"],
+			gives: ["read", "configure", "start", "pause", "resume", "clear"],
 			atLeast: participant,
 			for: "people",
 		},
@@ -341,13 +386,6 @@ export const SessionStartAnswer = union([
 export type SessionStartAnswer =
 	| { session: SessionThingId; folder: string; config: SessionConfig; mode: Mode; projection: Projection }
 	| { error: string };
-
-/** A metric watched beside the primary one: a tradeoff monitor, never a keep on its own. */
-export const SecondaryMetric = obj({
-	name: MetricName,
-	unit: opt(MetricUnit),
-	direction: Direction,
-});
 
 /** What `autoresearch_plan` takes: the durable plan, and the benchmark harness when the agent gives one. */
 export const PlanInput = obj({

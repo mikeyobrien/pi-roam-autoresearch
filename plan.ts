@@ -130,6 +130,30 @@ export function renderPlan(config: SessionConfig, fields: PlanFields): string {
 }
 
 /**
+ * The message a person's explicit start puts in the session's chat: what to optimize, where, what to measure and what
+ * the agent is to do next. Plain and honest: the agent still writes the plan and the benchmark itself.
+ */
+export function startPrompt(config: SessionConfig, secondary: readonly SecondaryMetric[] | undefined): string {
+	const unit = config.metricUnit === "" ? "" : ` in ${config.metricUnit}`;
+	const limits =
+		config.maxIterations === undefined ? "" : ` Stop after ${config.maxIterations} experiments in this segment.`;
+	const watched = (secondary ?? []).filter((metric) => metric.name.trim() !== "");
+	const watchText =
+		watched.length === 0
+			? ""
+			: ` Also watch ${watched
+					.map(
+						(metric) =>
+							`${metric.name}${metric.unit === undefined || metric.unit === "" ? "" : ` (${metric.unit})`} (${metric.direction} is better)`,
+					)
+					.join(", ")}.`;
+	return [
+		`Start AutoResearch in ${config.workDir ?? "(no folder)"} — ${config.name}: measure ${config.metricName}${unit}, ${config.direction} is better.${limits}${watchText}`,
+		"Write the plan and the benchmark with autoresearch_plan (.auto/prompt.md, .auto/measure.sh), then run each attempt with autoresearch_experiment.",
+	].join(" ");
+}
+
+/**
  * The plan as the agent's context gets it, within `max` characters: whole text when it fits, else its head and a line
  * saying how much is left out and where the file is.
  */

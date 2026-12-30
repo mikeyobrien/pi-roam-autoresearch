@@ -137,6 +137,42 @@ it("pauses, resumes, and clears the log without touching anything else", async (
 	});
 });
 
+it("starts from the page's form: checks the folder, sets the session and answers the chat message", async () => {
+	const ann = await k.person("Ann");
+	const session = await k.thingIn(k.pi, "Research", {});
+	await k.role(k.pi, session, { kind: "person", person: ann.person }, "editor");
+	await k.holding(ann, k.pi, session, async (ref, ctx) => {
+		await assert.rejects(
+			() =>
+				ref.start!({ workDir: "/tmp/autoresearch-not-a-folder-xyz", name: "Sorting", metricName: "total_ms" }, ctx),
+			/is not a folder on this device/,
+		);
+		const answer = await ref.start!(
+			{
+				workDir: folder,
+				name: "Sorting",
+				metricName: "total_ms",
+				metricUnit: "ms",
+				maxIterations: 8,
+				secondaryMetrics: [{ name: "gpu_ms", unit: "ms", direction: "lower" }],
+			},
+			ctx,
+		);
+		assert.equal(answer.config.workDir, folder);
+		assert.equal(answer.config.name, "Sorting");
+		assert.equal(answer.config.maxIterations, 8);
+		assert.equal(ref.mode?.value, "on");
+		assert.match(answer.prompt, new RegExp(`Start AutoResearch in ${folder}`));
+		assert.match(answer.prompt, /measure total_ms in ms, lower is better/);
+		assert.match(answer.prompt, /Stop after 8 experiments in this segment/);
+		assert.match(answer.prompt, /Also watch gpu_ms \(ms\) \(lower is better\)/);
+		assert.match(answer.prompt, /autoresearch_plan/);
+		const lines = fs.readFileSync(path.join(folder, ".auto/log.jsonl"), "utf8").trim().split("\n");
+		const last = JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
+		assert.equal(last.type, "config");
+		assert.equal(last.metricName, "total_ms");
+	});
+});
 it("refuses one objective and a relative folder", async () => {
 	const ann = await k.person("Ann");
 	const session = await k.thingIn(k.pi, "Research", { workDir: folder });

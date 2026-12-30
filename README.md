@@ -71,6 +71,12 @@ Once it is applied, a session works like this:
    again reuses the session it made; calling plan again keeps the files that are there.
 4. The person follows the run from the session's dashboard and pauses, resumes or clears the loop.
 
+**A person's own start.** The session thing's page carries the same start as a form: folder on This device, objective,
+primary metric with its unit and direction, an optional experiment limit and optional secondary metrics. "Start
+research" sets the session and puts a plain message in this chat asking the agent to write the plan and the benchmark
+(`autoresearch_plan`) and run the attempts (`autoresearch_experiment`). Both paths use the same session thing and the
+same server methods; there is no second state model.
+
 **Agent-driven setup.** Whenever the agent can do a step through its tools, the plugin makes it the agent's to do: no
 person has to make the thing, choose a folder or fill in a form. The dashboard is for following and steering a run the
 agent started, not for setting one up.
