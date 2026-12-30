@@ -400,6 +400,7 @@ export async function runExperiment(
 		gitSummary += await restoreLastKeptCode(git, workDir, runNumber, verdict.status, {
 			clean: false,
 			repoChecked: true,
+			...(gitCheck.tree === "" ? {} : { headTree: gitCheck.tree }),
 		});
 	}
 
@@ -497,22 +498,24 @@ export async function runExperiment(
  * `undefined` when git can commit. Checked before the benchmark runs, so a run whose keep could not be committed is
  * never started, and a commit that fails is never logged as a keep.
  */
-async function gitCommitProblem(git: Exec, workDir: string): Promise<{ problem?: string; head: string }> {
+async function gitCommitProblem(git: Exec, workDir: string): Promise<{ problem?: string; head: string; tree: string }> {
 	const options = { cwd: workDir, timeout: GIT_TIMEOUT_MS };
-	// One spawn answers both "is this a repository" and "which commit is HEAD on": rev-parse prints the git dir and,
-	// when HEAD names a commit, its abbreviated sha. An unborn HEAD fails the whole probe, so that case asks again.
-	const probe = await git("git", ["rev-parse", "--git-dir", "--short=7", "HEAD"], options);
+	// One spawn answers "is this a repository", "which commit is HEAD on" and "which tree is that": rev-parse prints
+	// the git dir, HEAD's sha and HEAD's tree. An unborn HEAD fails the whole probe, so that case asks again.
+	const probe = await git("git", ["rev-parse", "--git-dir", "HEAD", "HEAD^{tree}"], options);
 	if (probe.code !== 0) {
 		const repo = await git("git", ["rev-parse", "--git-dir"], options);
 		if (repo.code !== 0)
 			return {
 				head: "",
+				tree: "",
 				problem:
 					"this folder is not a git repository: a keep is a commit, so work in a git repository (or git init it)",
 			};
 	}
 	const lines = probe.stdout.split("\n");
 	const head = probe.code === 0 ? (lines[1] ?? "").trim() : "";
+	const tree = probe.code === 0 ? (lines[2] ?? "").trim() : "";
 	// One `git config --get-regexp` answers both keys: the same sources, the same last value, one spawn.
 	const read = await git("git", ["config", "--get-regexp", "^user\\.(name|email)$"], options);
 	const found = new Map<string, string>();
@@ -525,11 +528,12 @@ async function gitCommitProblem(git: Exec, workDir: string): Promise<{ problem?:
 	if (missing.length > 0) {
 		const set = missing.map((key) => `git config ${key} "<yours>"`).join(" and ");
 		return {
-			head,
+			head: "",
+			tree: "",
 			problem: `git has no ${missing.join(" or ")} to author the keep's commit: set ${set} in this repository`,
 		};
 	}
-	return { head: head.length >= 7 ? head.slice(0, 7) : "" };
+	return { head: head.length >= 7 ? head.slice(0, 7) : "", tree };
 }
 
 function trailingNonKeep(results: readonly ReconstructedRun[], segment: number): number {

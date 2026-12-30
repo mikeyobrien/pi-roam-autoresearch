@@ -50,6 +50,8 @@ export interface RestoreOptions {
 	clean?: boolean;
 	/** The caller already confirmed `workDir` is a git work tree, so the check is not spawned a second time. */
 	repoChecked?: boolean;
+	/** HEAD's tree as the caller already read it: a saved tree equal to it means there is nothing to save. */
+	headTree?: string;
 }
 
 /** Leaves the working tree on the last kept code. Returns the line that tells the agent so, and how to get the attempt back. */
@@ -63,7 +65,7 @@ export async function restoreLastKeptCode(
 	const git: Git = (...args) => exec("git", args, { cwd: workDir, timeout: GIT_STEP_TIMEOUT_MS });
 	try {
 		if (options.repoChecked !== true && !(await isGitWorkTree(git))) return "";
-		const attempt = await saveAttempt(git, run, status);
+		const attempt = await saveAttempt(git, run, status, options.headTree);
 		const failure = await discardUncommittedCode(git, options.clean === true);
 		if (failure) return `\n⚠️ Git revert failed: ${failure}`;
 		return attempt
@@ -79,12 +81,17 @@ async function isGitWorkTree(git: Git): Promise<boolean> {
 }
 
 /** Commits the uncommitted code (new files included) under a ref without moving HEAD. Returns its short sha, or "" when there is nothing to save. */
-async function saveAttempt(git: Git, run: number, status: string): Promise<string> {
+async function saveAttempt(git: Git, run: number, status: string, headTree?: string): Promise<string> {
 	await git("add", "-A", ...CODE);
-	const nothingStaged = (await git("diff", "--cached", "--quiet", ...CODE)).code === 0;
-	if (nothingStaged) return "";
+	// With HEAD's tree in hand the saved tree answers "is there anything to save" by itself; without it the index is
+	// compared to HEAD first, as before.
+	if (headTree === undefined) {
+		const nothingStaged = (await git("diff", "--cached", "--quiet", ...CODE)).code === 0;
+		if (nothingStaged) return "";
+	}
 	const tree = await git("write-tree");
 	if (tree.code !== 0) return "";
+	if (headTree !== undefined && tree.stdout.trim() === headTree) return "";
 	const commit = await git(
 		"commit-tree",
 		tree.stdout.trim(),
