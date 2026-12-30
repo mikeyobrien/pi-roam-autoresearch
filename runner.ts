@@ -492,11 +492,15 @@ async function gitCommitProblem(git: Exec, workDir: string): Promise<string | un
 	const repo = await git("git", ["rev-parse", "--git-dir"], options);
 	if (repo.code !== 0)
 		return "this folder is not a git repository: a keep is a commit, so work in a git repository (or git init it)";
-	const missing: string[] = [];
-	for (const key of ["user.name", "user.email"]) {
-		const read = await git("git", ["config", "--get", key], options);
-		if (read.code !== 0 || read.stdout.trim() === "") missing.push(key);
+	// One `git config --get-regexp` answers both keys: the same sources, the same last value, one spawn.
+	const read = await git("git", ["config", "--get-regexp", "^user\\.(name|email)$"], options);
+	const found = new Map<string, string>();
+	for (const line of read.stdout.split("\n")) {
+		const space = line.indexOf(" ");
+		const key = (space === -1 ? line : line.slice(0, space)).trim();
+		if (key === "user.name" || key === "user.email") found.set(key, space === -1 ? "" : line.slice(space + 1).trim());
 	}
+	const missing = ["user.name", "user.email"].filter((key) => (found.get(key) ?? "") === "");
 	if (missing.length > 0) {
 		const set = missing.map((key) => `git config ${key} "<yours>"`).join(" and ");
 		return `git has no ${missing.join(" or ")} to author the keep's commit: set ${set} in this repository`;
