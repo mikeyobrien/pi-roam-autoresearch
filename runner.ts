@@ -294,12 +294,17 @@ export async function runExperiment(
 	const runNumber = reconstructed.results.length + 1;
 
 	let commit = "";
-	try {
-		const head = await git("git", ["rev-parse", "--short=7", "HEAD"], { cwd: workDir, timeout: GIT_TIMEOUT_MS });
-		if (head.code === 0) commit = head.stdout.trim().slice(0, 7);
-	} catch {
-		commit = "";
-	}
+	// Read once per attempt, after git has done what it was going to do: the sha the log records is the commit the
+	// attempt ends on, and on a keep that is the commit it just made.
+	const headSha = async (options: { cwd: string; timeout: number }): Promise<string> => {
+		try {
+			const head = await git("git", ["rev-parse", "--short=7", "HEAD"], options);
+			const text = head.code === 0 ? head.stdout.trim() : "";
+			return text.length >= 7 ? text.slice(0, 7) : "";
+		} catch {
+			return "";
+		}
+	};
 
 	let gitSummary = "";
 	if (verdict.status === "keep") {
@@ -317,6 +322,7 @@ export async function runExperiment(
 		const quiet = await git("git", ["diff", "--cached", "--quiet"], options);
 		if (quiet.code === 0) {
 			gitSummary += "\n📝 Git: nothing to commit (the code tree is clean)";
+			commit = await headSha(options);
 		} else {
 			const committed = await git("git", ["commit", "-m", message], options);
 			if (committed.code !== 0)
@@ -324,8 +330,7 @@ export async function runExperiment(
 					`git commit failed, so this keep was not logged: ${committed.stdout.trim().slice(0, 300)} The change is staged; fix git and run the experiment again.`,
 				);
 			gitSummary += `\n📝 Git: committed — ${committed.stdout.split("\n")[0] ?? ""}`;
-			const sha = await git("git", ["rev-parse", "--short=7", "HEAD"], options);
-			commit = sha.code === 0 && sha.stdout.trim().length >= 7 ? sha.stdout.trim() : "";
+			commit = await headSha(options);
 		}
 		if (verdict.frontierBranch !== undefined) {
 			const branch = await git("git", ["branch", "-f", verdict.frontierBranch, "HEAD"], options);
@@ -336,6 +341,8 @@ export async function runExperiment(
 			if (verdict.dominatedRuns.length > 0)
 				gitSummary += ` (pruned dominated: ${verdict.dominatedRuns.map((n) => `#${n}`).join(", ")})`;
 		}
+	} else {
+		commit = await headSha({ cwd: workDir, timeout: GIT_TIMEOUT_MS });
 	}
 
 	const results: ReconstructedRun[] = [
