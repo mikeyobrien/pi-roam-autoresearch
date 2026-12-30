@@ -319,22 +319,24 @@ export async function runExperiment(
 			throw new ExperimentRefused(
 				`git add failed, so this keep was not logged: ${added.stdout.trim().slice(0, 300)} Fix git and run the experiment again.`,
 			);
-		const quiet = await git("git", ["diff", "--cached", "--quiet"], options);
-		if (quiet.code === 0) {
-			gitSummary += "\n📝 Git: nothing to commit (the code tree is clean)";
-			commit = await headSha(options);
-		} else {
-			const committed = await git("git", ["commit", "-m", message], options);
-			if (committed.code !== 0)
-				throw new ExperimentRefused(
-					`git commit failed, so this keep was not logged: ${committed.stdout.trim().slice(0, 300)} The change is staged; fix git and run the experiment again.`,
-				);
+		// Commit first: a staged change is the case that matters, and asking git to commit it answers both questions
+		// in one spawn. Only when it refuses is there a question left — was that "nothing staged" or a real failure.
+		const committed = await git("git", ["commit", "-m", message], options);
+		if (committed.code === 0) {
 			const first = committed.stdout.split("\n")[0] ?? "";
 			gitSummary += `\n📝 Git: committed — ${first}`;
 			// git prints the new commit's abbreviated sha in its first line ("[branch sha] subject"), so the sha the
 			// log records comes from there instead of from a second spawn; a line it cannot read falls back to one.
 			const shown = /^\[[^\]]*?\s([0-9a-f]{7,40})\]/.exec(first);
 			commit = shown === null ? await headSha(options) : shown[1].slice(0, 7);
+		} else {
+			const quiet = await git("git", ["diff", "--cached", "--quiet"], options);
+			if (quiet.code !== 0)
+				throw new ExperimentRefused(
+					`git commit failed, so this keep was not logged: ${committed.stdout.trim().slice(0, 300)} The change is staged; fix git and run the experiment again.`,
+				);
+			gitSummary += "\n📝 Git: nothing to commit (the code tree is clean)";
+			commit = await headSha(options);
 		}
 		if (verdict.frontierBranch !== undefined) {
 			const branch = await git("git", ["branch", "-f", verdict.frontierBranch, "HEAD"], options);
