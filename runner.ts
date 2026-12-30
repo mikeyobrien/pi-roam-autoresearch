@@ -390,7 +390,10 @@ export async function runExperiment(
 	await machine.writeText(runLog, output);
 
 	if (verdict.status !== "keep") {
-		gitSummary += await restoreLastKeptCode(git, workDir, runNumber, verdict.status, { clean: false });
+		gitSummary += await restoreLastKeptCode(git, workDir, runNumber, verdict.status, {
+			clean: false,
+			repoChecked: true,
+		});
 	}
 
 	const baseline = findBaselineMetric(results, session.currentSegment);

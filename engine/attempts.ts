@@ -48,6 +48,8 @@ export function restoreAttemptCommand(sha: string): string {
  */
 export interface RestoreOptions {
 	clean?: boolean;
+	/** The caller already confirmed `workDir` is a git work tree, so the check is not spawned a second time. */
+	repoChecked?: boolean;
 }
 
 /** Leaves the working tree on the last kept code. Returns the line that tells the agent so, and how to get the attempt back. */
@@ -60,7 +62,7 @@ export async function restoreLastKeptCode(
 ): Promise<string> {
 	const git: Git = (...args) => exec("git", args, { cwd: workDir, timeout: GIT_STEP_TIMEOUT_MS });
 	try {
-		if (!(await isGitWorkTree(git))) return "";
+		if (options.repoChecked !== true && !(await isGitWorkTree(git))) return "";
 		const attempt = await saveAttempt(git, run, status);
 		const failure = await discardUncommittedCode(git, options.clean === true);
 		if (failure) return `\n⚠️ Git revert failed: ${failure}`;
