@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Changed
+
+- Starting AutoResearch no longer needs a filled-in form. The start's message to the chat is a canned prompt with
+  blanks: what is known (the folder, the form, the folder's defaults) is filled in and the rest reads
+  `[to fill in: …]`, asking the agent to interview the person — one or two targeted questions at a time, with a
+  suggestion — before it writes the plan.
+- `autoresearch_session_start` and the page's `start` no longer refuse a session without an objective or a metric:
+  the session starts anyway, the answer names what is `missing` (name, metricName) and what to `ask`, and the agent
+  asks the person for it, then calls `autoresearch_session_start` again with the answers.
+
 ### Added
 
 - Per-folder AutoResearch defaults (`mobrienv.autoresearch.folder-defaults`): a thing keyed by a folder path that holds

@@ -456,11 +456,23 @@ export const SessionStartAnswer = union([
 		config: SessionConfig,
 		mode: Mode,
 		projection: Projection,
+		/** What the session still needs before it can measure: its objective and its metric, when it has none yet. */
+		missing: arr(str({ max: 40 }), { max: 8 }),
+		/** What to do next: when something is missing, ask the person for it before anything runs. */
+		ask: opt(str({ max: 600 })),
 	}),
 	obj({ error: str({ min: 1, max: 2000 }) }),
 ]);
 export type SessionStartAnswer =
-	| { session: SessionThingId; folder: string; config: SessionConfig; mode: Mode; projection: Projection }
+	| {
+			session: SessionThingId;
+			folder: string;
+			config: SessionConfig;
+			mode: Mode;
+			projection: Projection;
+			missing: string[];
+			ask?: string;
+	  }
 	| { error: string };
 
 /** What `autoresearch_plan` takes: the durable plan, and the benchmark harness when the agent gives one. */

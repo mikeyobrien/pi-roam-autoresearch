@@ -123,16 +123,14 @@ export default defineFacet((host) => {
 					if (!isFolder) throw new Error(`autoresearch: ${input.workDir} is not a folder on this device`);
 					// What the form leaves out comes from the folder's defaults; what it gives always wins.
 					const saved = await defaultsFor(workspace, input.workDir, ctx);
+					// What is not given is left for the agent to ask the person: the start still sets the folder and
+					// turns the loop on, and the prompt it answers has blanks for the agent to fill in.
 					const name = input.name ?? saved?.name;
 					const metricName = input.metricName ?? saved?.metricName;
-					if (name === undefined || metricName === undefined)
-						throw new Error(
-							`autoresearch: set the objective and the metric, or save defaults for ${input.workDir}`,
-						);
 					const change: SessionConfigChange = {
 						workDir: input.workDir,
-						name,
-						metricName,
+						...(name === undefined ? {} : { name }),
+						...(metricName === undefined ? {} : { metricName }),
 						...((input.metricUnit ?? saved?.metricUnit) === undefined
 							? {}
 							: { metricUnit: input.metricUnit ?? saved?.metricUnit }),

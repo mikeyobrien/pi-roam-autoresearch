@@ -71,6 +71,11 @@ Once it is applied, a session works like this:
    again reuses the session it made; calling plan again keeps the files that are there.
 4. The person follows the run from the session's dashboard and pauses, resumes or clears the loop.
 
+**Nothing has to be filled in.** A start's message to the chat is a canned prompt: what is known — the folder, the form,
+the folder's defaults — is filled in, the rest reads `[to fill in: …]`. If the objective or the metric is still
+missing the session starts anyway and the agent interviews the person (one or two targeted questions at a time, with a
+suggestion) before it writes the plan. Nothing refuses for a missing metric.
+
 **Per-folder defaults.** A folder can have its AutoResearch settings saved once, as a `mobrienv.autoresearch.folder-defaults`
 thing: objective, metric, unit, direction, objectives, strategy, regression floor, experiment limit, time goal and
 secondary metrics. A start in that folder — `autoresearch_session_start` or the Start form — uses them for every

@@ -516,11 +516,22 @@ it("uses the folder's defaults for the fields a start leaves out, and explicit a
 	});
 });
 
-it("refuses a start that gives no metric and has no defaults for the folder", async () => {
+it("starts with nothing given and names what the agent must ask the person", async () => {
 	const machine = await thisDevice();
 	await withSession({ machine, folder }, async (h) => {
-		const started = await start(h, {});
-		assert.match(String(started.error), /no metric for/);
+		const started = (await start(h, {})) as {
+			session?: string;
+			folder?: string;
+			mode?: string;
+			missing?: string[];
+			ask?: string;
+		};
+		assert.ok(typeof started.session === "string" && started.session !== "", "the session starts anyway");
+		assert.equal(started.folder, folder);
+		assert.equal(started.mode, "on");
+		assert.deepEqual(started.missing, ["name", "metricName"]);
+		assert.match(String(started.ask), /Ask the person for what is missing \(name, metricName\)/);
+		assert.match(String(started.ask), /one or two questions at a time/);
 	});
 });
 it("asks for a folder when the session works nowhere", async () => {

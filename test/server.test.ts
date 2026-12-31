@@ -163,9 +163,9 @@ it("starts from the page's form: checks the folder, sets the session and answers
 		assert.equal(answer.config.maxIterations, 8);
 		assert.equal(ref.mode?.value, "on");
 		assert.match(answer.prompt, new RegExp(`Start AutoResearch in ${folder}`));
-		assert.match(answer.prompt, /measure total_ms in ms, lower is better/);
-		assert.match(answer.prompt, /Stop after 8 experiments in this segment/);
-		assert.match(answer.prompt, /Also watch gpu_ms \(ms\) \(lower is better\)/);
+		assert.match(answer.prompt, /Metric: total_ms in ms, lower is better/);
+		assert.match(answer.prompt, /Limits: stop after 8 experiments in this segment/);
+		assert.match(answer.prompt, /Secondary metrics: gpu_ms \(ms\) \(lower is better\)/);
 		assert.match(answer.prompt, /autoresearch_plan/);
 		const lines = fs.readFileSync(path.join(folder, ".auto/log.jsonl"), "utf8").trim().split("\n");
 		const last = JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;

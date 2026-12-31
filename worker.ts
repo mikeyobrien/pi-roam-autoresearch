@@ -35,10 +35,8 @@ import {
 	ExperimentSetInput,
 	type FolderDefaults,
 	FolderDefaults as FolderDefaultsSchema,
-	type Mode,
 	PlanAnswer as PlanAnswerSchema,
 	PlanInput,
-	type Projection,
 	type SessionConfig,
 	type SessionConfigChange,
 	SessionParameter,
@@ -51,6 +49,7 @@ import { reconstructJsonlState } from "./engine/jsonl.ts";
 import {
 	CHECKS_FILE,
 	MEASURE_FILE,
+	missingFields,
 	type PlanFields,
 	PROMPT_FILE,
 	planPromptText,
@@ -122,6 +121,10 @@ const INSTRUCTIONS = [
 	"that already works in that folder; another folder gets its own thing), points it at the session's own folder unless you pass",
 	"folder, sets the primary metric, the objectives and the limits, and turns the loop on. A session thing here that has no",
 	"folder yet (one a person made) is adopted: the id it answers is that thing, so always use the id it answers.",
+	"Start with what you are given: the person's words, and the folder's defaults when it has them. If the objective or the",
+	"metric is still missing, start anyway — the answer names what is missing — and ask the person for it: one or two",
+	"targeted questions at a time, with a suggestion from the folder's code and benchmark, never a form for them to fill",
+	"alone. Then call autoresearch_session_start again with their answers, and carry on.",
 	`Then show that thing to the person with ${OPEN}, and tell them what it is measuring and where.`,
 	"Before the first experiment, call autoresearch_plan: it writes the session's plan (.auto/prompt.md: objective, metrics,",
 	"how to run, files in scope, off limits, constraints, and the secondary metrics you name) and, when you give them, the",
@@ -310,9 +313,10 @@ export default defineFacet((host) => {
 						description:
 							"Starts AutoResearch in this session, with nothing set up by hand: it makes this session's AutoResearch " +
 							"session thing for that folder (reusing the one that already works in it, making one for another folder), " +
-							"points it at the session's own folder unless folder names another on This device, sets the metric, " +
-							"objectives and limits, and turns the loop on. Answers the " +
-							"session thing, the folder, the settings, the mode and the projection. Show it to the person with " +
+							"points it at the session's own folder unless folder names another on This device, sets what is given and " +
+							"the folder's defaults, and turns the loop on. Answers the session thing, the folder, the settings, the " +
+							"mode, the projection, what is still missing (objective, metric) and what to ask the person. Show it to the " +
+							"person with " +
 							`${OPEN}. ` +
 							MAKER_NOTE,
 						parameters: SessionStartInput,
@@ -326,44 +330,45 @@ export default defineFacet((host) => {
 									}),
 									isError: true as const,
 								};
-							type Started =
-								| { error: string }
-								| {
-										session: SessionThingId;
-										folder: string;
-										config: SessionConfig;
-										mode: Mode;
-										projection: Projection;
-								  };
-							const result: Started = await chord(async (ctx): Promise<Started> => {
-								const holding = held.value;
-								if (holding === undefined || holding === null)
-									throw new Error("the session's things are not ready");
-								// What the call leaves out comes from the folder's defaults; what it gives always wins.
-								const saved = await defaultsForFolder(holding.here, folder, ctx);
-								const change: SessionConfigChange = fillFromDefaults(input, saved, folder);
-								if (change.name === undefined || change.metricName === undefined)
+							return answered(
+								await chord(async (ctx) => {
+									const holding = held.value;
+									if (holding === undefined || holding === null)
+										throw new Error("the session's things are not ready");
+									// What the call leaves out comes from the folder's defaults; what it gives always wins.
+									const saved = await defaultsForFolder(holding.here, folder, ctx);
+									const change: SessionConfigChange = fillFromDefaults(input, saved, folder);
+									// Reuse only the session thing that works in this folder; another folder gets its own,
+									// so a session's log is never re-pointed at a folder it did not measure. A start with no
+									// objective or metric yet still starts: the agent asks the person for them.
+									const session =
+										(await sessionForFolder(holding.here, folder, ctx)) ??
+										(await makeAsAgents(
+											holding.here,
+											undefined,
+											AutoResearchSessionKind,
+											{ name: change.name ?? folder, input: change },
+											ctx,
+										));
+									const read = await getThingWith(AutoResearchSessionKind, session, "run", ctx);
+									const config = await read.configure(change, ctx);
+									const projection = await read.refresh({}, ctx);
+									const missing = missingFields(config);
+									const ask =
+										missing.length === 0
+											? undefined
+											: `Ask the person for what is missing (${missing.join(", ")}) — one or two questions at a time, with a suggestion from the folder's code and benchmark — then call autoresearch_session_start again with their answers, write the plan with autoresearch_plan, and run the attempts with autoresearch_experiment.`;
 									return {
-										error: `no metric for ${folder}: give name and metricName, or save defaults for this folder with autoresearch_defaults_set`,
+										session,
+										folder,
+										config,
+										mode: read.mode.value,
+										projection,
+										missing,
+										...(ask === undefined ? {} : { ask }),
 									};
-								// Reuse only the session thing that works in this folder; another folder gets its own,
-								// so a session's log is never re-pointed at a folder it did not measure.
-								const session =
-									(await sessionForFolder(holding.here, folder, ctx)) ??
-									(await makeAsAgents(
-										holding.here,
-										undefined,
-										AutoResearchSessionKind,
-										{ name: change.name, input: change },
-										ctx,
-									));
-								const read = await getThingWith(AutoResearchSessionKind, session, "run", ctx);
-								const config = await read.configure(change, ctx);
-								const projection = await read.refresh({}, ctx);
-								return { session, folder, config, mode: read.mode.value, projection };
-							}, context);
-							if ("error" in result) return { ...answered({ error: result.error }), isError: true as const };
-							return answered(result);
+								}, context),
+							);
 						},
 					}),
 					defineTool({

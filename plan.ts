@@ -183,28 +183,63 @@ export function withTried(plan: string, tried: string): string {
 	return `${plan.slice(0, at)}${heading}\n${notes}${tried}${tail}`;
 }
 
+/** The placeholder name and metric the default settings carry: a session still holding them has none yet. */
+export const PLACEHOLDER_NAME = "AutoResearch";
+export const PLACEHOLDER_METRIC = "metric";
+
+/** What a blank in the canned prompt says: what the person is being asked for. */
+export const PLACEHOLDER_BLANK = {
+	name: "[to fill in: what are we optimizing, in a sentence?]",
+	metric: "[to fill in: the number the benchmark prints — the name of its METRIC line]",
+};
+
+/**
+ * The fields a session still needs before it can measure anything: its objective and its metric. A session that has
+ * both can run; one that lacks them starts anyway and its agent asks the person.
+ */
+export function missingFields(config: SessionConfig): string[] {
+	const missing: string[] = [];
+	if (config.name.trim() === "" || config.name.trim() === PLACEHOLDER_NAME) missing.push("name");
+	if (config.metricName.trim() === "" || config.metricName.trim() === PLACEHOLDER_METRIC) missing.push("metricName");
+	return missing;
+}
+
 /**
  * The message a person's explicit start puts in the session's chat: what to optimize, where, what to measure and what
  * the agent is to do next. Plain and honest: the agent still writes the plan and the benchmark itself.
  */
 export function startPrompt(config: SessionConfig, secondary: readonly SecondaryMetric[] | undefined): string {
-	const unit = config.metricUnit === "" ? "" : ` in ${config.metricUnit}`;
+	const missing = missingFields(config);
+	const objective = missing.includes("name") ? PLACEHOLDER_BLANK.name : config.name;
+	const metric = missing.includes("metricName")
+		? PLACEHOLDER_BLANK.metric
+		: `${config.metricName}${config.metricUnit === "" ? "" : ` in ${config.metricUnit}`}, ${config.direction} is better`;
 	const limits =
-		config.maxIterations === undefined ? "" : ` Stop after ${config.maxIterations} experiments in this segment.`;
+		config.maxIterations === undefined
+			? "none given"
+			: `stop after ${config.maxIterations} experiments in this segment`;
 	const watched = (secondary ?? []).filter((metric) => metric.name.trim() !== "");
 	const watchText =
 		watched.length === 0
-			? ""
-			: ` Also watch ${watched
+			? "none given"
+			: watched
 					.map(
 						(metric) =>
 							`${metric.name}${metric.unit === undefined || metric.unit === "" ? "" : ` (${metric.unit})`} (${metric.direction} is better)`,
 					)
-					.join(", ")}.`;
+					.join(", ");
+	const next =
+		missing.length === 0
+			? "Write the plan and the benchmark with autoresearch_plan (.auto/prompt.md, .auto/measure.sh), then run each attempt with autoresearch_experiment."
+			: "Ask me for what is still blank — one or two questions at a time, with a suggestion — then call autoresearch_session_start with my answers, write the plan and the benchmark with autoresearch_plan, and run each attempt with autoresearch_experiment.";
 	return [
-		`Start AutoResearch in ${config.workDir ?? "(no folder)"} — ${config.name}: measure ${config.metricName}${unit}, ${config.direction} is better.${limits}${watchText}`,
-		"Write the plan and the benchmark with autoresearch_plan (.auto/prompt.md, .auto/measure.sh), then run each attempt with autoresearch_experiment.",
-	].join(" ");
+		`Start AutoResearch in ${config.workDir ?? "(no folder)"}.`,
+		`Objective: ${objective}`,
+		`Metric: ${metric}`,
+		`Limits: ${limits}`,
+		`Secondary metrics: ${watchText}`,
+		next,
+	].join("\n");
 }
 
 /**

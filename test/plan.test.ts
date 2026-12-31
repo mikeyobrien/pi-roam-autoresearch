@@ -6,7 +6,16 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { it } from "node:test";
 import type { SessionConfig } from "../contract.ts";
-import { PROMPT_FILE, planPromptText, renderPlan, startPrompt, triedList, withTried } from "../plan.ts";
+import {
+	missingFields,
+	PLACEHOLDER_BLANK,
+	PROMPT_FILE,
+	planPromptText,
+	renderPlan,
+	startPrompt,
+	triedList,
+	withTried,
+} from "../plan.ts";
 import { ExperimentRefused, type MachineRunner, runExperiment } from "../runner.ts";
 
 const CONFIG: SessionConfig = {
@@ -83,12 +92,11 @@ it("says in the chat what to optimize, where, and what the agent is to do next",
 		},
 		[{ name: "gpu_ms", unit: "ms", direction: "lower" }],
 	);
-	assert.match(
-		prompt,
-		/Start AutoResearch in \/home\/mobrienv\/Projects\/x — Sorting: measure view_ms in ms, lower is better/,
-	);
-	assert.match(prompt, /Stop after 8 experiments in this segment/);
-	assert.match(prompt, /Also watch gpu_ms \(ms\) \(lower is better\)/);
+	assert.match(prompt, /Start AutoResearch in \/home\/mobrienv\/Projects\/x\./);
+	assert.match(prompt, /Objective: Sorting/);
+	assert.match(prompt, /Metric: view_ms in ms, lower is better/);
+	assert.match(prompt, /Limits: stop after 8 experiments in this segment/);
+	assert.match(prompt, /Secondary metrics: gpu_ms \(ms\) \(lower is better\)/);
 	assert.match(prompt, /autoresearch_plan/);
 	assert.match(prompt, /autoresearch_experiment/);
 });
@@ -134,6 +142,22 @@ it("bounds the tried list: the newest runs that fit, and a line saying how many 
 	assert.match(tried, /#20 discard 29/);
 	assert.equal(tried.includes("#8 "), false);
 	assert.equal(triedList(runs), tried, "the same runs always give the same text");
+});
+
+it("leaves blanks in the canned prompt for what the person has not given", () => {
+	const prompt = startPrompt(
+		{ ...CONFIG, workDir: "/home/mobrienv/Projects/x", name: "AutoResearch", metricName: "metric", metricUnit: "" },
+		undefined,
+	);
+	assert.match(prompt, /Start AutoResearch in \/home\/mobrienv\/Projects\/x\./);
+	assert.match(prompt, /Objective: \[to fill in: what are we optimizing/);
+	assert.match(prompt, /Metric: \[to fill in: the number the benchmark prints/);
+	assert.match(prompt, /Limits: none given/);
+	assert.match(prompt, /Secondary metrics: none given/);
+	assert.match(prompt, /Ask me for what is still blank — one or two questions at a time, with a suggestion/);
+	assert.equal(prompt.includes(PLACEHOLDER_BLANK.name), true);
+	assert.deepEqual(missingFields({ ...CONFIG, name: "AutoResearch", metricName: "metric" }), ["name", "metricName"]);
+	assert.deepEqual(missingFields({ ...CONFIG, name: "Sorting", metricName: "view_ms" }), []);
 });
 
 it("says the first attempt changes nothing, so it is the baseline", () => {
