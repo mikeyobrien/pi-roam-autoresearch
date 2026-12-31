@@ -40,9 +40,19 @@ import {
 	type SessionThingId,
 	StatusAnswer,
 } from "./contract.ts";
-import { CHECKS_FILE, MEASURE_FILE, type PlanFields, PROMPT_FILE, planPromptText, renderPlan } from "./plan.ts";
+import { reconstructJsonlState } from "./engine/jsonl.ts";
+import {
+	CHECKS_FILE,
+	MEASURE_FILE,
+	type PlanFields,
+	PROMPT_FILE,
+	planPromptText,
+	renderPlan,
+	triedList,
+	withTried,
+} from "./plan.ts";
 import { autoresearchPlugin } from "./plugin.ts";
-import { ExperimentRefused, type MachineRunner, runExperiment } from "./runner.ts";
+import { ExperimentRefused, LOG_FILE, type MachineRunner, runExperiment } from "./runner.ts";
 
 /** Strict JSON has no `undefined` object values: only the fields that were given. */
 function present<T extends object>(value: T): T {
@@ -485,7 +495,14 @@ export default defineFacet((host) => {
 						if (folder === undefined || input.env === undefined) return undefined;
 						const read = await input.env.readTextFile(`${folder}/${PROMPT_FILE}`, context);
 						if (!read.ok) return undefined;
-						return planPromptText(folder, read.value);
+						// What has been tried comes from the log, not from the file the plan was written with: the plan
+						// the agent reads says what the runs did, newest last, and never says "Nothing yet" after runs.
+						const log = await input.env.readTextFile(`${folder}/${LOG_FILE}`, context);
+						const state = log.ok ? reconstructJsonlState(log.value) : undefined;
+						const runs =
+							state === undefined ? [] : state.results.filter((run) => run.segment === state.currentSegment);
+						const tried = triedList(runs, state?.metricUnit ?? "");
+						return planPromptText(folder, withTried(read.value, tried));
 					}),
 				],
 			}),

@@ -100,6 +100,10 @@ attempt, which is never committed.
   finite; a missing or zero required metric is reported as a format problem without logging or touching git.
 - **Bounded answers.** Full output stays in `.auto/logs/`; the model and the page get the last 10 lines or 4 KB. The
   plan reaches the context up to 16 KB, and says how much of `.auto/prompt.md` was left out.
+- **What's Been Tried comes from the log.** The plan the agent reads has its "What's Been Tried" section rebuilt from
+  `.auto/log.jsonl` on every request (run number, status, metric, description and the commit for a keep), bounded to
+  the newest 12 runs; the agent's own notes in that section stay and every other section of `.auto/prompt.md` is left
+  as it was written.
 - **The plan is a file, not a switch.** `autoresearch_plan` writes `.auto/prompt.md`, `.auto/measure.sh` and
   `.auto/checks.sh` and never touches another file; a file already there is kept unless the agent says `replace`. A
   benchmark script is written executable, and nothing is run until the agent calls `autoresearch_experiment`.

@@ -3,6 +3,7 @@
 // metrics, how to run, files in scope, off limits, constraints, what's been tried. The plugin composes it from the
 // fields the agent gives and the session's own settings, so the plan always says what the log says it measures.
 import type { SessionConfig } from "./contract.ts";
+import { formatNum } from "./engine/metrics.ts";
 import { AUTO_DIR } from "./engine/paths.ts";
 
 /** The plan's file inside the session folder. */
@@ -127,6 +128,59 @@ export function renderPlan(config: SessionConfig, fields: PlanFields): string {
 		fields.tried === undefined || fields.tried.trim() === "" ? "- Nothing yet." : fields.tried.trim(),
 		"",
 	].join("\n");
+}
+
+/** One logged run as the tried list names it. */
+export type TriedRun = {
+	run: number;
+	status: string;
+	metric: number;
+	description: string;
+	commit?: string;
+};
+
+/** How many runs the tried list names (the newest ones), and how much text it may take. */
+export const TRIED_MAX_RUNS = 12;
+export const TRIED_MAX_CHARS = 2_000;
+
+/**
+ * What has been tried, from the log: one line per run of the segment, oldest first, each with its number, its status,
+ * its metric, what it changed and, for a keep, the commit it made. Bounded and deterministic: the newest runs that fit
+ * within TRIED_MAX_CHARS, and a line saying how many older ones are left out.
+ */
+export function triedList(runs: readonly TriedRun[], unit = ""): string {
+	const shown = runs.slice(-TRIED_MAX_RUNS);
+	const lines: string[] = [];
+	let used = 0;
+	for (const run of shown) {
+		const commit = run.commit === undefined || run.commit === "" ? "" : ` (${run.commit})`;
+		const description = run.description.length > 120 ? `${run.description.slice(0, 117)}...` : run.description;
+		const line = `- #${run.run} ${run.status} ${formatNum(run.metric, unit)}${commit} — ${description}`;
+		if (used + line.length + 1 > TRIED_MAX_CHARS) break;
+		lines.push(line);
+		used += line.length + 1;
+	}
+	const left = runs.length - lines.length;
+	const head = left > 0 ? `- (${left} earlier runs not shown; read .auto/log.jsonl for all of them)` : undefined;
+	return [...(head === undefined ? [] : [head]), ...lines].join("\n");
+}
+
+/**
+ * The plan's "What's Been Tried" section as the log says it: the agent's own notes stay (unless they only say nothing
+ * was tried yet) and the runs the log holds follow them. Every other section is left exactly as it was; a plan with no
+ * such section gets one at its end.
+ */
+export function withTried(plan: string, tried: string): string {
+	if (tried === "") return plan;
+	const heading = "## What's Been Tried";
+	const at = plan.indexOf(heading);
+	if (at === -1) return `${plan.trimEnd()}\n\n${heading}\n${tried}\n`;
+	const rest = plan.slice(at + heading.length);
+	const next = rest.search(/\n## /);
+	const authored = (next === -1 ? rest : rest.slice(0, next)).trim();
+	const tail = next === -1 ? "" : rest.slice(next);
+	const notes = authored === "" || /^- Nothing yet\.?$/.test(authored) ? "" : `${authored}\n`;
+	return `${plan.slice(0, at)}${heading}\n${notes}${tried}${tail}`;
 }
 
 /**

@@ -432,6 +432,43 @@ it("makes a new thing for another folder and never re-points the one that holds 
 		fs.rmSync(other, { recursive: true, force: true });
 	}
 });
+
+it("puts what the log says has been tried into the plan the agent reads", async () => {
+	const machine = await thisDevice();
+	git(folder, "init", "-q");
+	git(folder, "config", "user.email", "agent@example.test");
+	git(folder, "config", "user.name", "Test Agent");
+	fs.writeFileSync(path.join(folder, "work.txt"), "start\n");
+	git(folder, "add", "-A");
+	git(folder, "commit", "-q", "-m", "initial");
+	fs.mkdirSync(path.join(folder, ".auto"), { recursive: true });
+	fs.writeFileSync(path.join(folder, ".auto/measure.sh"), '#!/usr/bin/env bash\necho "METRIC total_ms=10"\n');
+	fs.chmodSync(path.join(folder, ".auto/measure.sh"), 0o755);
+	await withSession({ machine, folder }, async (h) => {
+		h.respond([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("codemode", {
+						code:
+							"const s = await tools.autoresearch_session_start({ name: 'Sorting', metricName: 'total_ms', metricUnit: 'ms' }); " +
+							"await tools.autoresearch_plan({ session: s.session, objective: 'faster', filesInScope: ['work.txt'] }); " +
+							"return await tools.autoresearch_experiment({ session: s.session, description: 'baseline, no code change' });",
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxText("Ran.")]),
+		]);
+		assert.equal((await h.ask("Start and run the baseline.", context)).status, "done");
+		// The plan file still says nothing was tried; the plan the agent reads says what the run did.
+		assert.match(fs.readFileSync(path.join(folder, ".auto/prompt.md"), "utf8"), /- Nothing yet\./);
+		h.respond([fauxAssistantMessage([fauxText("Tried the baseline.")])]);
+		assert.equal((await h.ask("What has been tried?", context)).status, "done");
+		const section = h.sections().get("autoresearch") ?? "";
+		assert.match(section, /## What's Been Tried\n- #1 keep 10ms \([0-9a-f]{7}\) — baseline, no code change/);
+		assert.equal(section.includes("Nothing yet"), false);
+	});
+});
 it("asks for a folder when the session works nowhere", async () => {
 	await withSession(undefined, async (h) => {
 		const started = await start(h, { name: "Sorting", metricName: "total_ms" });

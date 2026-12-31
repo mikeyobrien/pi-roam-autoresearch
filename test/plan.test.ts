@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { it } from "node:test";
 import type { SessionConfig } from "../contract.ts";
-import { PROMPT_FILE, planPromptText, renderPlan, startPrompt } from "../plan.ts";
+import { PROMPT_FILE, planPromptText, renderPlan, startPrompt, triedList, withTried } from "../plan.ts";
 import { ExperimentRefused, type MachineRunner, runExperiment } from "../runner.ts";
 
 const CONFIG: SessionConfig = {
@@ -91,6 +91,49 @@ it("says in the chat what to optimize, where, and what the agent is to do next",
 	assert.match(prompt, /Also watch gpu_ms \(ms\) \(lower is better\)/);
 	assert.match(prompt, /autoresearch_plan/);
 	assert.match(prompt, /autoresearch_experiment/);
+});
+
+it("replaces What's Been Tried with what the log says, keeping every other section", () => {
+	const plan = renderPlan(CONFIG, { objective: "faster", filesInScope: ["src/sort.ts"], constraints: ["tests pass"] });
+	const tried = triedList(
+		[
+			{ run: 1, status: "keep", metric: 164.1, description: "Baseline: no code change", commit: "abc1234" },
+			{ run: 2, status: "discard", metric: 70.35, description: "a slower idea" },
+		],
+		"ms",
+	);
+	const shown = withTried(plan, tried);
+	assert.equal(shown.includes("Nothing yet"), false, "the stale default is gone");
+	assert.match(shown, /## What's Been Tried\n- #1 keep 164\.10ms \(abc1234\) — Baseline: no code change/);
+	assert.match(shown, /- #2 discard 70\.35ms — a slower idea/);
+	// Everything the agent authored is left exactly as it was.
+	const before = plan.slice(0, plan.indexOf("## What's Been Tried"));
+	assert.ok(
+		shown.startsWith(before),
+		"Objective, Metrics, How to Run, Files in Scope, Off Limits and Constraints are untouched",
+	);
+});
+
+it("keeps the agent's own notes in What's Been Tried above the runs", () => {
+	const plan = renderPlan(CONFIG, { objective: "faster", filesInScope: [], tried: "- a merge sort was slower" });
+	const shown = withTried(plan, "- #1 keep 10ms (abc1234) — baseline");
+	assert.match(shown, /## What's Been Tried\n- a merge sort was slower\n- #1 keep 10ms/);
+});
+
+it("bounds the tried list: the newest runs that fit, and a line saying how many are left out", () => {
+	const runs = Array.from({ length: 20 }, (_, i) => ({
+		run: i + 1,
+		status: "discard",
+		metric: 10 + i,
+		description: `attempt ${i + 1}`,
+	}));
+	const tried = triedList(runs);
+	const lines = tried.split("\n");
+	assert.match(lines[0], /^- \(8 earlier runs not shown; read \.auto\/log\.jsonl for all of them\)$/);
+	assert.equal(lines.length, 13, "twelve runs and the note");
+	assert.match(tried, /#20 discard 29/);
+	assert.equal(tried.includes("#8 "), false);
+	assert.equal(triedList(runs), tried, "the same runs always give the same text");
 });
 
 it("says the first attempt changes nothing, so it is the baseline", () => {

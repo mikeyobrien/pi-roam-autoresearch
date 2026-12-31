@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Fixed
+
+- The plan the agent reads no longer says "Nothing yet" after runs: the prompt section replaces the plan's "What's Been
+  Tried" with what `.auto/log.jsonl` holds — each run's number, status, metric, description and, for a keep, its
+  commit. The agent's own notes there stay, every other section of `.auto/prompt.md` is untouched, and the list is
+  bounded (the newest 12 runs, 2000 characters, with a line saying how many older ones are left out).
+
 ### Added
 
 - A person's explicit start from the session thing's page: a form for the folder on This device, the objective, the
