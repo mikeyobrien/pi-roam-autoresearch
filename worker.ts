@@ -26,12 +26,19 @@ import {
 	SessionHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
+	AutoResearchDefaultsKind,
 	AutoResearchSessionKind,
+	DefaultsSetAnswer as DefaultsSetAnswerSchema,
+	type DefaultsThingId,
 	ExperimentAnswer,
 	ExperimentInput,
 	ExperimentSetInput,
+	type FolderDefaults,
+	FolderDefaults as FolderDefaultsSchema,
+	type Mode,
 	PlanAnswer as PlanAnswerSchema,
 	PlanInput,
+	type Projection,
 	type SessionConfig,
 	type SessionConfigChange,
 	SessionParameter,
@@ -62,6 +69,29 @@ function present<T extends object>(value: T): T {
 /** A plain copy of a value read from a Chord overlay, so it can be used outside the read that took it. */
 function plain<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** The settings change of a start: what it gives, and from the folder's defaults what it leaves out. */
+function fillFromDefaults(
+	input: SessionStartInput,
+	saved: FolderDefaults | undefined,
+	folder: string,
+): SessionConfigChange {
+	const pick = <T>(given: T | undefined, fallback: T | undefined): T | undefined =>
+		given === undefined ? fallback : given;
+	return present({
+		...changeOf(input),
+		workDir: folder,
+		name: pick(input.name, saved?.name),
+		metricName: pick(input.metricName, saved?.metricName),
+		metricUnit: pick(input.metricUnit, saved?.metricUnit),
+		direction: pick(input.direction, saved?.direction),
+		objectives: pick(input.objectives, saved?.objectives),
+		selectionStrategy: pick(input.selectionStrategy, saved?.selectionStrategy),
+		maxRegressionPercent: pick(input.maxRegressionPercent, saved?.maxRegressionPercent),
+		maxIterations: pick(input.maxIterations, saved?.maxIterations),
+		experimentTimeGoalSeconds: pick(input.experimentTimeGoalSeconds, saved?.experimentTimeGoalSeconds),
+	});
 }
 
 /** The settings change of a start or a set call, without the session it names and without any folder. */
@@ -130,6 +160,25 @@ async function sessionsInEffect(
 		.map((row) => ({ id: row.thing as SessionThingId, here: row.from === null }));
 	await listed.stop();
 	return candidates;
+}
+
+/** The defaults saved for `folder` by a defaults thing in scope, or `undefined` when none is saved for it. */
+async function defaultsForFolder(
+	here: Reference<typeof Workspace>,
+	folder: string,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<FolderDefaults | undefined> {
+	const at = here.info.value.workspace;
+	const things = await ctx.get(ThingsList, { workspace: at, kind: AutoResearchDefaultsKind.name, from: "" });
+	const listed = await things.list.watch(ctx);
+	const rows = listed.value.rows.filter((row) => !row.hidden);
+	await listed.stop();
+	for (const row of rows) {
+		const read = await getThingWith(AutoResearchDefaultsKind, row.thing as DefaultsThingId, "read", ctx);
+		const saved = plain<FolderDefaults>(read.defaults.value);
+		if (saved.folder === folder) return saved;
+	}
+	return undefined;
 }
 
 /**
@@ -277,29 +326,44 @@ export default defineFacet((host) => {
 									}),
 									isError: true as const,
 								};
-							const change: SessionConfigChange = { ...present(changeOf(input)), workDir: folder };
-							return answered(
-								await chord(async (ctx) => {
-									const holding = held.value;
-									if (holding === undefined || holding === null)
-										throw new Error("the session's things are not ready");
-									// Reuse only the session thing that works in this folder; another folder gets its own,
-									// so a session's log is never re-pointed at a folder it did not measure.
-									const session =
-										(await sessionForFolder(holding.here, folder, ctx)) ??
-										(await makeAsAgents(
-											holding.here,
-											undefined,
-											AutoResearchSessionKind,
-											{ name: input.name, input: change },
-											ctx,
-										));
-									const read = await getThingWith(AutoResearchSessionKind, session, "run", ctx);
-									const config = await read.configure(change, ctx);
-									const projection = await read.refresh({}, ctx);
-									return { session, folder, config, mode: read.mode.value, projection };
-								}, context),
-							);
+							type Started =
+								| { error: string }
+								| {
+										session: SessionThingId;
+										folder: string;
+										config: SessionConfig;
+										mode: Mode;
+										projection: Projection;
+								  };
+							const result: Started = await chord(async (ctx): Promise<Started> => {
+								const holding = held.value;
+								if (holding === undefined || holding === null)
+									throw new Error("the session's things are not ready");
+								// What the call leaves out comes from the folder's defaults; what it gives always wins.
+								const saved = await defaultsForFolder(holding.here, folder, ctx);
+								const change: SessionConfigChange = fillFromDefaults(input, saved, folder);
+								if (change.name === undefined || change.metricName === undefined)
+									return {
+										error: `no metric for ${folder}: give name and metricName, or save defaults for this folder with autoresearch_defaults_set`,
+									};
+								// Reuse only the session thing that works in this folder; another folder gets its own,
+								// so a session's log is never re-pointed at a folder it did not measure.
+								const session =
+									(await sessionForFolder(holding.here, folder, ctx)) ??
+									(await makeAsAgents(
+										holding.here,
+										undefined,
+										AutoResearchSessionKind,
+										{ name: change.name, input: change },
+										ctx,
+									));
+								const read = await getThingWith(AutoResearchSessionKind, session, "run", ctx);
+								const config = await read.configure(change, ctx);
+								const projection = await read.refresh({}, ctx);
+								return { session, folder, config, mode: read.mode.value, projection };
+							}, context);
+							if ("error" in result) return { ...answered({ error: result.error }), isError: true as const };
+							return answered(result);
 						},
 					}),
 					defineTool({
@@ -372,6 +436,57 @@ export default defineFacet((host) => {
 								hasChecks: await machine.exists(`${folder}/${CHECKS_FILE}`),
 							});
 						},
+					}),
+					defineTool({
+						name: "autoresearch_defaults_set",
+						description:
+							"Saves the AutoResearch defaults for a folder on This device: the objective, metric, direction, " +
+							"objectives, limits and secondary metrics a start in that folder uses for the fields it leaves out. Makes " +
+							"the folder's defaults thing if it has none, or updates it. Answers the saved defaults.",
+						parameters: FolderDefaultsSchema,
+						structuredOutputSchema: DefaultsSetAnswerSchema,
+						execute: async (input, _api, context) =>
+							answered(
+								await chord(async (ctx) => {
+									const holding = held.value;
+									if (holding === undefined || holding === null)
+										throw new Error("the session's things are not ready");
+									const at = holding.here.info.value.workspace;
+									const things = await ctx.get(ThingsList, {
+										workspace: at,
+										kind: AutoResearchDefaultsKind.name,
+										from: "",
+									});
+									const listed = await things.list.watch(ctx);
+									const rows = listed.value.rows.filter((row) => !row.hidden);
+									await listed.stop();
+									for (const row of rows) {
+										const read = await getThingWith(
+											AutoResearchDefaultsKind,
+											row.thing as DefaultsThingId,
+											"read",
+											ctx,
+										);
+										if (plain<FolderDefaults>(read.defaults.value).folder !== input.folder) continue;
+										const edit = await getThingWith(
+											AutoResearchDefaultsKind,
+											row.thing as DefaultsThingId,
+											"edit",
+											ctx,
+										);
+										return await edit.set(input, ctx);
+									}
+									const made = await makeAsAgents(
+										holding.here,
+										undefined,
+										AutoResearchDefaultsKind,
+										{ name: input.folder, input },
+										ctx,
+									);
+									const read = await getThingWith(AutoResearchDefaultsKind, made, "read", ctx);
+									return plain<FolderDefaults>(read.defaults.value);
+								}, context),
+							),
 					}),
 					defineTool({
 						name: "autoresearch_experiment_set",

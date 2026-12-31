@@ -17,7 +17,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useState } from "react";
-import { AutoResearchSessionKind, SessionView } from "./contract.ts";
+import { AutoResearchDefaultsKind, AutoResearchSessionKind, DefaultsView, SessionView } from "./contract.ts";
 import { messages } from "./messages.ts";
 
 /** A metric watched beside the primary one, as the form reads it. */
@@ -56,8 +56,101 @@ export default defineFacet((_host, self) => {
 			},
 		],
 	});
+	thingPage(self, AutoResearchDefaultsKind, {
+		title: messages.message("defaultsTitle"),
+		icon: BoltIcon,
+		// Defaults are configuration of a folder: Settings and "+ New" show them as such.
+		configuration: true,
+		views: [
+			{
+				id: DefaultsView,
+				title: messages.message("defaultsView"),
+				area: "main",
+				component: DefaultsScreen,
+				read: ["defaults"],
+			},
+		],
+	});
 	self.contribute(Translations, messages.translations);
 });
+
+/** Reads a defaults thing's secondary metrics back into the form's "name:unit:direction" text. */
+function secondaryText(metrics: readonly Watched[] | undefined): string {
+	return (metrics ?? []).map((m) => `${m.name}${m.unit === undefined ? "" : `:${m.unit}`}:${m.direction}`).join(", ");
+}
+
+/** One folder's AutoResearch defaults: the fields a start in that folder fills in, and Save. */
+function DefaultsScreen({ held }: ThingViewProps<typeof AutoResearchDefaultsKind, ["defaults"]>) {
+	const saved = held.data.defaults;
+	const edit = held.can.edit;
+	const action = useAction(held);
+	const { t } = useMessages(messages);
+	const [name, setName] = useState(saved.name ?? "");
+	const [metric, setMetric] = useState(saved.metricName ?? "");
+	const [unit, setUnit] = useState(saved.metricUnit ?? "");
+	const [direction, setDirection] = useState<"lower" | "higher">(saved.direction ?? "lower");
+	const [iterations, setIterations] = useState(saved.maxIterations === undefined ? "" : String(saved.maxIterations));
+	const [secondary, setSecondary] = useState(secondaryText(saved.secondaryMetrics as Watched[] | undefined));
+
+	const save = async () => {
+		if (edit?.set === undefined) return;
+		const limit = Number(iterations.trim());
+		const secondaryMetrics = parseSecondary(secondary);
+		await action.run((ctx) =>
+			edit.set(
+				{
+					folder: saved.folder,
+					...(name.trim() === "" ? {} : { name: name.trim() }),
+					...(metric.trim() === "" ? {} : { metricName: metric.trim() }),
+					...(unit.trim() === "" ? {} : { metricUnit: unit.trim() }),
+					direction,
+					...(Number.isFinite(limit) && limit >= 1 ? { maxIterations: Math.floor(limit) } : {}),
+					...(secondaryMetrics.length === 0 ? {} : { secondaryMetrics }),
+				},
+				ctx,
+			),
+		);
+	};
+
+	return (
+		<Stack gap="large" data-autoresearch-defaults="">
+			<Text>{t("defaultsNote")}</Text>
+			<Text data-autoresearch-defaults-folder>{`${t("defaultsFolder")}: ${saved.folder}`}</Text>
+			<ErrorLine text={action.error} />
+			{edit?.set !== undefined && (
+				<>
+					<InputRow label={t("nameField")} description={t("nameHint")} value={name} onChange={setName} />
+					<InputRow label={t("metricField")} description={t("metricHint")} value={metric} onChange={setMetric} />
+					<InputRow label={t("unitField")} value={unit} onChange={setUnit} />
+					<PickRow
+						label={t("directionField")}
+						options={[
+							{ value: "lower", label: t("directionLower") },
+							{ value: "higher", label: t("directionHigher") },
+						]}
+						value={direction}
+						onPick={setDirection}
+					/>
+					<InputRow
+						label={t("maxIterationsField")}
+						description={t("maxIterationsHint")}
+						value={iterations}
+						onChange={setIterations}
+					/>
+					<InputRow
+						label={t("secondaryField")}
+						description={t("secondaryHint")}
+						value={secondary}
+						onChange={setSecondary}
+					/>
+					<Button data-autoresearch-defaults-save="" pending={action.pending} onClick={() => void save()}>
+						{t("defaultsSave")}
+					</Button>
+				</>
+			)}
+		</Stack>
+	);
+}
 
 /** A number as the dashboard shows it: whole values plain, fractions to two decimals. */
 function value(n: number | undefined): string {
@@ -103,7 +196,25 @@ function SessionScreen({
 	const [secondary, setSecondary] = useState("");
 	const [started, setStarted] = useState(false);
 
+	const lookup = useAction(held);
 	const configured = config.workDir !== undefined;
+
+	/** A folder typed in the form: what is saved for it fills the fields the person has not set yet. */
+	const pickFolder = async (value: string) => {
+		setFolder(value);
+		if (!value.startsWith("/") || control?.defaultsFor === undefined) return;
+		// Each keystroke asks: the calls overlap, the latest answer wins for the folder in the field.
+		const found = await lookup.overlap((ctx) => control.defaultsFor({ workDir: value }, ctx));
+		const saved = found.kind === "done" ? found.value.defaults : undefined;
+		if (saved === undefined) return;
+		if (name === "" && saved.name !== undefined) setName(saved.name);
+		if (metric === "" && saved.metricName !== undefined) setMetric(saved.metricName);
+		if (unit === "" && saved.metricUnit !== undefined) setUnit(saved.metricUnit);
+		if (saved.direction !== undefined) setDirection(saved.direction);
+		if (iterations === "" && saved.maxIterations !== undefined) setIterations(String(saved.maxIterations));
+		if (secondary === "" && (saved.secondaryMetrics?.length ?? 0) > 0)
+			setSecondary(secondaryText(saved.secondaryMetrics as Watched[] | undefined));
+	};
 	const statusKey = mode === "on" ? "statusOn" : mode === "paused" ? "statusPaused" : "statusOff";
 	const counts = projection.counts;
 
@@ -149,7 +260,7 @@ function SessionScreen({
 							label={t("folderField")}
 							description={t("folderHint")}
 							value={folder}
-							onChange={setFolder}
+							onChange={(value) => void pickFolder(value)}
 							data={{ "data-autoresearch-field": "folder" }}
 						/>
 						<InputRow

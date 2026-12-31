@@ -71,6 +71,13 @@ Once it is applied, a session works like this:
    again reuses the session it made; calling plan again keeps the files that are there.
 4. The person follows the run from the session's dashboard and pauses, resumes or clears the loop.
 
+**Per-folder defaults.** A folder can have its AutoResearch settings saved once, as a `mobrienv.autoresearch.folder-defaults`
+thing: objective, metric, unit, direction, objectives, strategy, regression floor, experiment limit, time goal and
+secondary metrics. A start in that folder — `autoresearch_session_start` or the Start form — uses them for every
+field it leaves out (explicit arguments still win), so an agent can just start and the session is already set up. People
+edit them in the defaults thing's view, agents with `autoresearch_defaults_set`; the same checks apply as for a
+session's settings, and the folder must be on This device.
+
 **A person's own start.** The session thing's page carries the same start as a form: folder on This device, objective,
 primary metric with its unit and direction, an optional experiment limit and optional secondary metrics. "Start
 research" sets the session and puts a plain message in this chat asking the agent to write the plan and the benchmark

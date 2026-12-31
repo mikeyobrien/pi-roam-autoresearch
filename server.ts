@@ -2,10 +2,13 @@
 // starts a benchmark, commits code, or installs anything; the worker's tools do that, through the agent. A person's
 // start from the page sets the folder, the objective and the metric here and answers the message for the chat.
 import * as fs from "node:fs";
-import { type Ctx, defineFacet, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { type Ctx, defineFacet, type PiRoamPrincipal, ThingsList, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import {
+	AutoResearchDefaultsKind,
 	AutoResearchSessionKind,
+	type FolderDefaults,
+	FolderDefaults as FolderDefaultsSchema,
 	type Mode,
 	Mode as ModeSchema,
 	type Projection,
@@ -26,6 +29,25 @@ import {
 	startsNewBaseline,
 } from "./session-view.ts";
 
+/** A folder's saved defaults from the defaults things in scope, or `undefined` when none is saved for it. */
+async function defaultsFor(
+	workspace: WorkspaceId,
+	folder: string,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<FolderDefaults | undefined> {
+	const things = await ctx.get(ThingsList, { workspace, kind: AutoResearchDefaultsKind.name, from: "" });
+	const listed = await things.list.watch(ctx);
+	const rows = listed.value.rows.filter((row) => !row.hidden);
+	await listed.stop();
+	for (const row of rows) {
+		const at = row.from ?? workspace;
+		const ref = await ctx.get(AutoResearchDefaultsKind.contract, { workspace: at, thing: row.thing });
+		const saved = ref.defaults?.value as FolderDefaults | undefined;
+		if (saved !== undefined && saved.folder === folder) return saved;
+	}
+	return undefined;
+}
+
 /** A plain copy of a value read from a Chord overlay, so it can be used outside the update that read it. */
 function plain<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
@@ -45,6 +67,13 @@ const ModeValue = autoresearchPlugin.thingValue(AutoResearchSessionKind, "mode",
 	empty: "off",
 });
 
+/** A folder's saved defaults. */
+const DefaultsValue = autoresearchPlugin.thingValue(AutoResearchDefaultsKind, "defaults", {
+	version: 1,
+	schema: FolderDefaultsSchema,
+	empty: { folder: "/" },
+});
+
 /** The read-only projection of `.auto/log.jsonl`. */
 const ProjectionValue = autoresearchPlugin.thingValue(AutoResearchSessionKind, "projection", {
 	version: 1,
@@ -55,7 +84,7 @@ const ProjectionValue = autoresearchPlugin.thingValue(AutoResearchSessionKind, "
 export default defineFacet((host) => {
 	thingServer(host, AutoResearchSessionKind, {
 		values: [ConfigValue, ModeValue, ProjectionValue],
-		implement: ({ thing, self }) => {
+		implement: ({ thing, workspace, self }) => {
 			const config = ConfigValue.at(self, thing);
 			const mode = ModeValue.at(self, thing);
 			const projection = ProjectionValue.at(self, thing);
@@ -92,16 +121,31 @@ export default defineFacet((host) => {
 						isFolder = false;
 					}
 					if (!isFolder) throw new Error(`autoresearch: ${input.workDir} is not a folder on this device`);
+					// What the form leaves out comes from the folder's defaults; what it gives always wins.
+					const saved = await defaultsFor(workspace, input.workDir, ctx);
+					const name = input.name ?? saved?.name;
+					const metricName = input.metricName ?? saved?.metricName;
+					if (name === undefined || metricName === undefined)
+						throw new Error(
+							`autoresearch: set the objective and the metric, or save defaults for ${input.workDir}`,
+						);
 					const change: SessionConfigChange = {
 						workDir: input.workDir,
-						name: input.name,
-						metricName: input.metricName,
-						...(input.metricUnit === undefined ? {} : { metricUnit: input.metricUnit }),
-						...(input.direction === undefined ? {} : { direction: input.direction }),
-						...(input.maxIterations === undefined ? {} : { maxIterations: input.maxIterations }),
+						name,
+						metricName,
+						...((input.metricUnit ?? saved?.metricUnit) === undefined
+							? {}
+							: { metricUnit: input.metricUnit ?? saved?.metricUnit }),
+						...((input.direction ?? saved?.direction) === undefined
+							? {}
+							: { direction: input.direction ?? saved?.direction }),
+						...((input.maxIterations ?? saved?.maxIterations) === undefined
+							? {}
+							: { maxIterations: input.maxIterations ?? saved?.maxIterations }),
 					};
 					const written = await apply(change, ctx);
-					return { config: written, prompt: startPrompt(written, input.secondaryMetrics) };
+					const secondary = input.secondaryMetrics ?? saved?.secondaryMetrics;
+					return { config: written, prompt: startPrompt(written, secondary) };
 				},
 				pause: async (_args, ctx) => {
 					await mode.update(() => "paused", ctx);
@@ -119,6 +163,10 @@ export default defineFacet((host) => {
 					await projection.update(() => readProjection(config.value.value), ctx);
 					return next;
 				},
+				defaultsFor: async (args, ctx) => {
+					const defaults = await defaultsFor(workspace, args.workDir, ctx);
+					return defaults === undefined ? {} : { defaults };
+				},
 				refresh: async (_args, ctx) => {
 					const next: Projection = readProjection(config.value.value);
 					await projection.update(() => next, ctx);
@@ -133,4 +181,44 @@ export default defineFacet((host) => {
 			await ProjectionValue.start(thing, readProjection(config), ctx);
 		},
 	});
+
+	thingServer(host, AutoResearchDefaultsKind, {
+		values: [DefaultsValue],
+		implement: ({ thing, self }) => {
+			const defaults = DefaultsValue.at(self, thing);
+			return {
+				defaults: () => defaults.value,
+				set: async (input, ctx) => {
+					const checked = checkDefaults(input);
+					let written: FolderDefaults = checked;
+					await defaults.update(() => {
+						written = checked;
+						return written;
+					}, ctx);
+					return written;
+				},
+			};
+		},
+		making: async ({ thing, input }, ctx) => {
+			await DefaultsValue.start(thing, checkDefaults(input), ctx);
+		},
+	});
 });
+
+/**
+ * A folder's defaults as a thing of that kind holds them: the folder is a folder on This device, and the fields are
+ * checked as a session's settings are (the same metric name, direction, objectives and limit rules).
+ */
+function checkDefaults(input: FolderDefaults): FolderDefaults {
+	let isFolder = false;
+	try {
+		isFolder = fs.statSync(input.folder).isDirectory();
+	} catch {
+		isFolder = false;
+	}
+	if (!isFolder) throw new Error(`autoresearch: ${input.folder} is not a folder on this device`);
+	const { folder, ...fields } = input;
+	const given = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+	normalizeConfig({ ...DEFAULT_CONFIG, workDir: folder }, given);
+	return input;
+}

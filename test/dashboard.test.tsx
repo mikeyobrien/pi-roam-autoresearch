@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
-import { AutoResearchSessionKind, SessionView } from "../contract.ts";
+import { AutoResearchDefaultsKind, AutoResearchSessionKind, SessionView } from "../contract.ts";
 
 it("draws the session, pauses and resumes the loop", async () => {
 	const page = await componentPage({ as: "participant" });
@@ -75,6 +75,28 @@ it("starts from the form on a thing that has no folder yet", async () => {
 			"starting turns the loop on",
 		),
 	);
+});
+
+it("fills the start form from the folder's saved defaults", async () => {
+	const page = await componentPage({ as: "participant" });
+	await page.make(AutoResearchDefaultsKind, {
+		name: "Defaults",
+		input: { folder: "/tmp", name: "Saved objective", metricName: "view_ms", metricUnit: "ms", maxIterations: 4 },
+	});
+	const session = await page.make(AutoResearchSessionKind, { name: "AutoResearch session", input: {} });
+	page.show(session, SessionView);
+	await page.loaded();
+	await waitFor(() => assert.ok(document.querySelector("[data-autoresearch-setup]")));
+	const field = (name: string) => {
+		const input = document.querySelector(`[data-autoresearch-field="${name}"]`);
+		assert.ok(input !== null, `the ${name} field`);
+		return input as HTMLInputElement;
+	};
+	await page.user.type(field("folder"), "/tmp");
+	await waitFor(() => assert.equal(field("metric").value, "view_ms", "the metric comes from the defaults"));
+	assert.equal(field("name").value, "Saved objective");
+	assert.equal(field("unit").value, "ms");
+	assert.equal(field("iterations").value, "4");
 });
 it("keeps Control away from a reader who has only Read", async () => {
 	const page = await componentPage({ as: "participant" });

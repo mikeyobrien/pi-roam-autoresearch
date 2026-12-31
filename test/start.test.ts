@@ -469,6 +469,60 @@ it("puts what the log says has been tried into the plan the agent reads", async 
 		assert.equal(section.includes("Nothing yet"), false);
 	});
 });
+
+it("uses the folder's defaults for the fields a start leaves out, and explicit args win", async () => {
+	const machine = await thisDevice();
+	await withSession({ machine, folder }, async (h) => {
+		h.respond([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("codemode", {
+						code:
+							`const saved = await tools.autoresearch_defaults_set({ folder: ${JSON.stringify(folder)}, name: "Default objective", metricName: "view_ms", metricUnit: "ms", maxIterations: 5 }); ` +
+							"const started = await tools.autoresearch_session_start({}); " +
+							"return { savedFolder: saved.folder, config: started.config, mode: started.mode };",
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxText("Started.")]),
+		]);
+		assert.equal((await h.ask("Start with the folder's defaults.", context)).status, "done");
+		const started = jsonOf(lastResult(h)) as { config: Record<string, unknown>; mode: string };
+		assert.equal(started.config.name, "Default objective");
+		assert.equal(started.config.metricName, "view_ms");
+		assert.equal(started.config.maxIterations, 5);
+		assert.equal(started.mode, "on");
+
+		// What the call says itself still wins over the defaults.
+		h.respond([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("codemode", {
+						code:
+							"const started = await tools.autoresearch_session_start({ name: 'Explicit objective', metricName: 'other_ms' }); " +
+							"return started.config;",
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxText("Done.")]),
+		]);
+		assert.equal((await h.ask("Override it.", context)).status, "done");
+		const explicit = jsonOf(lastResult(h)) as Record<string, unknown>;
+		assert.equal(explicit.name, "Explicit objective");
+		assert.equal(explicit.metricName, "other_ms");
+		assert.equal(explicit.maxIterations, 5, "a field the call leaves out still comes from the defaults");
+	});
+});
+
+it("refuses a start that gives no metric and has no defaults for the folder", async () => {
+	const machine = await thisDevice();
+	await withSession({ machine, folder }, async (h) => {
+		const started = await start(h, {});
+		assert.match(String(started.error), /no metric for/);
+	});
+});
 it("asks for a folder when the session works nowhere", async () => {
 	await withSession(undefined, async (h) => {
 		const started = await start(h, { name: "Sorting", metricName: "total_ms" });

@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+### Added
+
+- Per-folder AutoResearch defaults (`mobrienv.autoresearch.folder-defaults`): a thing keyed by a folder path that holds
+  what a session in that folder would otherwise have to be told — objective, metric, unit, direction, objectives,
+  selection strategy, regression floor, experiment limit, time goal and secondary metrics. People and agents make and
+  edit one (`set`, checked as a session's settings are, with the folder checked on this device); agents have
+  `autoresearch_defaults_set`, people have the defaults thing's own view.
+- `autoresearch_session_start` and the Start form read the folder's defaults for the fields they leave out, so a start
+  can be just `{}`; anything the call or the form gives still wins. The Start form fills itself in from the folder's
+  defaults as soon as a folder is typed.
+
 ### Fixed
 
 - The plan the agent reads no longer says "Nothing yet" after runs: the prompt section replaces the plan's "What's Been

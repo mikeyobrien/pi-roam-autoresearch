@@ -84,6 +84,8 @@ a tool call, and keep the dashboard for following and steering a run, not for se
   has three samples whose median is the baseline. A metric printed more than once is the median of its samples; a gain
   inside that spread, or inside the median spread of the segment's recent runs (the baseline left out), is noise, not a
   keep. Reaching `maxIterations` pauses the session.
+- Per-folder defaults live in `mobrienv.autoresearch.folder-defaults` things (keyed by folder, checked like a
+  session's settings, folder on This device). A start reads them for omitted fields; explicit arguments win.
 - One session thing holds one folder: `autoresearch_session_start` reuses only the thing working in the folder asked
   for and makes a new one otherwise, so a session's log is never re-pointed.
 - Never `git clean`: a revert saves the attempt ref, resets and checks out, but deletes no untracked file.

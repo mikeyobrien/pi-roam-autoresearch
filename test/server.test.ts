@@ -8,7 +8,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { AutoResearchSessionKind } from "../contract.ts";
+import { AutoResearchDefaultsKind, AutoResearchSessionKind } from "../contract.ts";
 import { autoresearchPlugin } from "../plugin.ts";
 import sessionServer from "../server.ts";
 
@@ -172,6 +172,35 @@ it("starts from the page's form: checks the folder, sets the session and answers
 		assert.equal(last.type, "config");
 		assert.equal(last.metricName, "total_ms");
 	});
+});
+
+it("refuses defaults for a folder that is not on this device and fields a session would refuse", async () => {
+	const defaults = await kindServer(
+		{ name: autoresearchPlugin.name, root: ROOT, server: sessionServer },
+		AutoResearchDefaultsKind,
+		context,
+	);
+	try {
+		const ann = await defaults.person("Ann");
+		const thing = await defaults.thingIn(defaults.pi, "Defaults", { folder });
+		await defaults.role(defaults.pi, thing, { kind: "person", person: ann.person }, "editor");
+		await defaults.holding(ann, defaults.pi, thing, async (ref, ctx) => {
+			await assert.rejects(
+				() => ref.set!({ folder: "/tmp/autoresearch-not-a-folder-xyz", name: "x" }, ctx),
+				/is not a folder on this device/,
+			);
+			await assert.rejects(() => ref.set!({ folder, metricName: "not a metric" }, ctx), /expected to match/);
+			const saved = await ref.set!(
+				{ folder, name: "Saved", metricName: "view_ms", metricUnit: "ms", maxIterations: 4 },
+				ctx,
+			);
+			assert.equal(saved.metricName, "view_ms");
+			assert.equal(saved.maxIterations, 4);
+			assert.equal(ref.defaults?.value.metricName, "view_ms");
+		});
+	} finally {
+		defaults.close();
+	}
 });
 it("refuses one objective and a relative folder", async () => {
 	const ann = await k.person("Ann");

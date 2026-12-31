@@ -237,10 +237,10 @@ export const SecondaryMetric = obj({
 export const StartInput = obj({
 	/** The folder on This device holding the project and its git repository. */
 	workDir: WorkDir,
-	/** What is being optimized, in a sentence: the session's name. */
-	name: str({ min: 1, max: 120 }),
-	/** The primary metric's name, as the benchmark's METRIC line prints it. */
-	metricName: MetricName,
+	/** What is being optimized, in a sentence: the session's name; left out, the folder's saved default is used. */
+	name: opt(str({ min: 1, max: 120 })),
+	/** The primary metric's name; left out, the folder's saved default is used. */
+	metricName: opt(MetricName),
 	metricUnit: opt(MetricUnit),
 	direction: opt(Direction),
 	/** Experiments in this segment before the loop stops itself. */
@@ -250,8 +250,8 @@ export const StartInput = obj({
 });
 export type StartInput = {
 	workDir: string;
-	name: string;
-	metricName: string;
+	name?: string;
+	metricName?: string;
 	metricUnit?: string;
 	direction?: Direction;
 	maxIterations?: number;
@@ -265,6 +265,80 @@ export const StartAnswer = obj({
 	prompt: str({ min: 1, max: 4000 }),
 });
 export type StartAnswer = { config: SessionConfig; prompt: string };
+
+/**
+ * One folder's AutoResearch defaults: what a session for that folder would otherwise have to be told — its objective,
+ * its metric, its direction, its objectives and limits, and the secondary metrics its plan names. A start reads them
+ * for the fields it leaves out; what the start says itself always wins. One defaults thing holds one folder.
+ */
+export const FolderDefaults = obj({
+	/** The folder on This device these defaults are for. */
+	folder: WorkDir,
+	name: opt(str({ min: 1, max: 120 })),
+	metricName: opt(MetricName),
+	metricUnit: opt(MetricUnit),
+	direction: opt(Direction),
+	objectives: opt(arr(Objective, { max: 8 })),
+	selectionStrategy: opt(Strategy),
+	maxRegressionPercent: opt(num({ min: 0, max: 1000 })),
+	maxIterations: opt(int({ min: 1, max: 100000 })),
+	experimentTimeGoalSeconds: opt(int({ min: 1, max: 86400 })),
+	secondaryMetrics: opt(arr(SecondaryMetric, { max: 8 })),
+});
+export type FolderDefaults = {
+	folder: string;
+	name?: string;
+	metricName?: string;
+	metricUnit?: string;
+	direction?: Direction;
+	objectives?: Objective[];
+	selectionStrategy?: Strategy;
+	maxRegressionPercent?: number;
+	maxIterations?: number;
+	experimentTimeGoalSeconds?: number;
+	secondaryMetrics?: { name: string; unit?: string; direction: Direction }[];
+};
+
+/**
+ * A folder's AutoResearch defaults (`mobrienv.autoresearch.defaults`), keyed by its folder path. People and agents
+ * make one (a person from Settings or + New, the agent from its tool); people and agents edit it with `set`, which
+ * checks the fields as a session's settings are checked. Read by `autoresearch_session_start` and by the Start form
+ * on a session's page.
+ */
+export const AutoResearchDefaultsKind = autoresearchPlugin.thing("folder-defaults", {
+	version: 1,
+	make: { atLeast: editor },
+	input: FolderDefaults,
+	state: { defaults: FolderDefaults },
+	methods: {
+		/** Replaces the folder's defaults with the fields given; answers the complete saved defaults. */
+		set: method(FolderDefaults, FolderDefaults),
+	},
+	ticks: {
+		read: {
+			label: messages.message("tickDefaultsRead"),
+			gives: ["defaults"],
+			atLeast: viewer,
+			for: "all",
+		},
+		edit: {
+			label: messages.message("tickDefaultsEdit"),
+			gives: ["read", "set"],
+			atLeast: editor,
+			for: "all",
+		},
+	},
+});
+
+/** What `autoresearch_defaults_set` answers: the saved defaults, or why not. */
+export const DefaultsSetAnswer = union([FolderDefaults, obj({ error: str({ min: 1, max: 2000 }) })]);
+export type DefaultsSetAnswer = FolderDefaults | { error: string };
+
+/** A folder's defaults view (`mobrienv.autoresearch.defaults`). */
+export const DefaultsView = autoresearchPlugin.view("folder-defaults");
+
+/** One AutoResearch defaults thing's id (see `AutoResearchDefaultsKind`). */
+export type DefaultsThingId = IdOf<typeof AutoResearchDefaultsKind>;
 
 /**
  * One AutoResearch session: a folder on This device, its `.auto/` files and its git repository. Run gives the
@@ -301,6 +375,8 @@ export const AutoResearchSessionKind = autoresearchPlugin.thing("session", {
 		clear: method(obj({}), Mode),
 		/** Re-reads `.auto/log.jsonl` and answers the new projection. */
 		refresh: method(obj({}), Projection),
+		/** The defaults saved for `workDir` on This device, or none: what the Start form fills in for the folder. */
+		defaultsFor: method(obj({ workDir: WorkDir }), obj({ defaults: opt(FolderDefaults) })),
 	},
 	ticks: {
 		read: {
@@ -318,7 +394,7 @@ export const AutoResearchSessionKind = autoresearchPlugin.thing("session", {
 		},
 		control: {
 			label: messages.message("tickControl"),
-			gives: ["read", "configure", "start", "pause", "resume", "clear"],
+			gives: ["read", "configure", "start", "defaultsFor", "pause", "resume", "clear"],
 			atLeast: participant,
 			for: "people",
 		},
@@ -336,9 +412,9 @@ export const SessionParameter = obj({ session: SessionThingId });
 
 /** What `autoresearch_session_start` takes: the metric, objectives and limits, and an optional folder. */
 export const SessionStartInput = obj({
-	/** What this session is optimizing, in a sentence. */
-	name: described(str({ min: 1, max: 120 }), "The session's name: what is being optimized."),
-	metricName: described(MetricName, "The primary metric's name, as the benchmark's METRIC line prints it."),
+	/** What this session is optimizing, in a sentence; left out, the folder's saved default is used. */
+	name: opt(described(str({ min: 1, max: 120 }), "The session's name: what is being optimized.")),
+	metricName: opt(described(MetricName, "The primary metric's name, as the benchmark's METRIC line prints it.")),
 	metricUnit: opt(described(MetricUnit, "The primary metric's unit, such as ms or MB/s.")),
 	direction: opt(described(Direction, "Whether a lower or a higher value of the primary metric is better.")),
 	objectives: opt(
@@ -358,8 +434,8 @@ export const SessionStartInput = obj({
 	),
 });
 export type SessionStartInput = {
-	name: string;
-	metricName: string;
+	name?: string;
+	metricName?: string;
 	metricUnit?: string;
 	direction?: Direction;
 	objectives?: Objective[];
